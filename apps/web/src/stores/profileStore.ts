@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { getProfileLevelFromXp, getRankTier } from '@tetris-arena/engine';
 import type { GameMode } from '@tetris-arena/engine';
+import { arenaApi } from '../network/api';
+import type { ServerUserProfile } from '../network/api';
 
 export interface MatchHistoryItem {
   id: string;
@@ -11,6 +13,7 @@ export interface MatchHistoryItem {
   durationMs: number;
   pps: number;
   xpEarned: number;
+  verified?: boolean;
   playedAt: string;
 }
 
@@ -72,7 +75,7 @@ export const ACHIEVEMENT_CATALOG: readonly AchievementDef[] = [
 ];
 
 function getTodayUtcKey(): string {
-  return new Date().toISOString().slice(0, 10); // YYYY-MM-DD (UTC)
+  return new Date().toISOString().slice(0, 10);
 }
 
 function createDailyMissions(): DailyMission[] {
@@ -110,54 +113,18 @@ function createDailyMissions(): DailyMission[] {
   ];
 }
 
-interface ProfileState {
-  username: string;
-  isGuest: boolean;
-  totalXp: number;
-  glickoRating: number;
-  glickoRd: number;
-  gamesPlayed: number;
-  totalLines: number;
-  totalPiecesPlaced: number;
-  bestClassicScore: number;
-  bestSprintMs: number | null;
-  bestUltraScore: number;
-  wins: number;
-  losses: number;
-  history: MatchHistoryItem[];
-  missionResetDate: string;
-  dailyMissions: DailyMission[];
-  unlockedAchievements: string[];
-  pinnedAchievements: string[];
-  setUsername: (name: string) => void;
-  ensureDailyMissionsFresh: () => void;
-  claimMission: (missionId: string) => number;
-  togglePinAchievement: (achievementId: string) => void;
-  recordSinglePlayerRun: (run: {
-    mode: GameMode;
-    score: number;
-    lines: number;
-    durationMs: number;
-    pps: number;
-    won: boolean;
-    piecesPlaced?: number;
-  }) => number;
-}
-
 const randomGuestName = () => `Player${Math.floor(1000 + Math.random() * 9000)}`;
 
-function evaluateAchievements(
-  state: {
-    gamesPlayed: number;
-    totalLines: number;
-    bestClassicScore: number;
-    bestUltraScore: number;
-    bestSprintMs: number | null;
-    wins: number;
-    totalXp: number;
-    unlockedAchievements: string[];
-  },
-): string[] {
+function evaluateAchievements(state: {
+  gamesPlayed: number;
+  totalLines: number;
+  bestClassicScore: number;
+  bestUltraScore: number;
+  bestSprintMs: number | null;
+  wins: number;
+  totalXp: number;
+  unlockedAchievements: string[];
+}): string[] {
   const unlocked = new Set(state.unlockedAchievements);
 
   if (state.gamesPlayed >= 1) unlocked.add('first_match');
@@ -176,9 +143,87 @@ function evaluateAchievements(
   return Array.from(unlocked);
 }
 
+function mapServerUser(user: ServerUserProfile) {
+  return {
+    userId: user.id,
+    username: user.username,
+    isGuest: user.isGuest,
+    email: user.email,
+    totalXp: user.totalXp,
+    glickoRating: user.glickoRating,
+    glickoRd: user.glickoRd,
+    gamesPlayed: user.gamesPlayed,
+    totalLines: user.totalLines,
+    totalPiecesPlaced: user.totalPiecesPlaced,
+    bestClassicScore: user.bestClassicScore,
+    bestSprintMs: user.bestSprintMs,
+    bestUltraScore: user.bestUltraScore,
+    wins: user.wins,
+    losses: user.losses,
+    missionResetDate: user.missionResetDate,
+    dailyMissions: user.dailyMissions,
+    unlockedAchievements: user.unlockedAchievements,
+    pinnedAchievements: user.pinnedAchievements,
+    history: user.history,
+    serverConnected: true,
+  };
+}
+
+interface ProfileState {
+  userId: string | null;
+  authToken: string | null;
+  email: string | null;
+  serverConnected: boolean;
+  username: string;
+  isGuest: boolean;
+  totalXp: number;
+  glickoRating: number;
+  glickoRd: number;
+  gamesPlayed: number;
+  totalLines: number;
+  totalPiecesPlaced: number;
+  bestClassicScore: number;
+  bestSprintMs: number | null;
+  bestUltraScore: number;
+  wins: number;
+  losses: number;
+  history: MatchHistoryItem[];
+  missionResetDate: string;
+  dailyMissions: DailyMission[];
+  unlockedAchievements: string[];
+  pinnedAchievements: string[];
+
+  initSession: () => Promise<void>;
+  registerAccount: (params: {
+    username: string;
+    email: string;
+    password: string;
+  }) => Promise<void>;
+  loginAccount: (params: { email: string; password: string }) => Promise<void>;
+  logoutAccount: () => Promise<void>;
+  hydrateFromServer: (user: ServerUserProfile) => void;
+  setUsername: (name: string) => Promise<string | null>;
+  ensureDailyMissionsFresh: () => void;
+  claimMission: (missionId: string) => Promise<number>;
+  togglePinAchievement: (achievementId: string) => Promise<void>;
+  recordSinglePlayerRun: (run: {
+    mode: GameMode;
+    score: number;
+    lines: number;
+    durationMs: number;
+    pps: number;
+    won: boolean;
+    piecesPlaced?: number;
+  }) => number;
+}
+
 export const useProfileStore = create<ProfileState>()(
   persist(
     (set, get) => ({
+      userId: null,
+      authToken: null,
+      email: null,
+      serverConnected: false,
       username: randomGuestName(),
       isGuest: true,
       totalXp: 320,
@@ -198,8 +243,91 @@ export const useProfileStore = create<ProfileState>()(
       unlockedAchievements: [],
       pinnedAchievements: [],
 
-      setUsername: (name) =>
-        set({ username: name.trim().slice(0, 18) || randomGuestName() }),
+      hydrateFromServer: (user) => set(mapServerUser(user)),
+
+      initSession: async () => {
+        const { authToken, username } = get();
+        try {
+          if (authToken) {
+            try {
+              const { user } = await arenaApi.getMe(authToken);
+              set(mapServerUser(user));
+              return;
+            } catch {
+              // Stored token expired or server restarted with fresh DB; mint new guest
+            }
+          }
+
+          const { token, user } = await arenaApi.createGuest(username);
+          set({ authToken: token, ...mapServerUser(user) });
+        } catch {
+          // Server is offline — continue smoothly in local mode
+          set({ serverConnected: false });
+        }
+      },
+
+      registerAccount: async ({ username, email, password }) => {
+        const { authToken } = get();
+        const { token, user } = await arenaApi.register(
+          { username, email, password },
+          authToken,
+        );
+        set({ authToken: token, ...mapServerUser(user) });
+      },
+
+      loginAccount: async ({ email, password }) => {
+        const { token, user } = await arenaApi.login({ email, password });
+        set({ authToken: token, ...mapServerUser(user) });
+      },
+
+      logoutAccount: async () => {
+        set({ authToken: null, email: null, isGuest: true });
+        try {
+          const { token, user } = await arenaApi.createGuest();
+          set({ authToken: token, ...mapServerUser(user) });
+        } catch {
+          set({
+            userId: null,
+            username: randomGuestName(),
+            totalXp: 320,
+            glickoRating: 1500,
+            glickoRd: 350,
+            gamesPlayed: 0,
+            totalLines: 0,
+            totalPiecesPlaced: 0,
+            bestClassicScore: 0,
+            bestSprintMs: null,
+            bestUltraScore: 0,
+            wins: 0,
+            losses: 0,
+            history: [],
+            missionResetDate: getTodayUtcKey(),
+            dailyMissions: createDailyMissions(),
+            unlockedAchievements: [],
+            pinnedAchievements: [],
+            serverConnected: false,
+          });
+        }
+      },
+
+      setUsername: async (name) => {
+        const cleaned = name.trim().slice(0, 18);
+        if (!cleaned) return 'Username cannot be empty.';
+
+        const { authToken, serverConnected } = get();
+        if (authToken && serverConnected) {
+          try {
+            const { user } = await arenaApi.updateUsername(cleaned, authToken);
+            set(mapServerUser(user));
+            return null;
+          } catch (err) {
+            return err instanceof Error ? err.message : 'Could not update username.';
+          }
+        }
+
+        set({ username: cleaned });
+        return null;
+      },
 
       ensureDailyMissionsFresh: () => {
         const today = getTodayUtcKey();
@@ -211,8 +339,21 @@ export const useProfileStore = create<ProfileState>()(
         }
       },
 
-      claimMission: (missionId) => {
+      claimMission: async (missionId) => {
         const state = get();
+        if (state.authToken && state.serverConnected) {
+          try {
+            const { xpEarned, user } = await arenaApi.claimMission(
+              missionId,
+              state.authToken,
+            );
+            set(mapServerUser(user));
+            return xpEarned;
+          } catch {
+            // Fall through to local check if offline or unverified local progress
+          }
+        }
+
         const target = state.dailyMissions.find((m) => m.id === missionId);
         if (!target || target.claimed || target.progress < target.target) {
           return 0;
@@ -235,29 +376,42 @@ export const useProfileStore = create<ProfileState>()(
         return target.xpReward;
       },
 
-      togglePinAchievement: (achievementId) =>
-        set((state) => {
-          if (!state.unlockedAchievements.includes(achievementId)) return state;
-          const exists = state.pinnedAchievements.includes(achievementId);
-          if (exists) {
-            return {
-              pinnedAchievements: state.pinnedAchievements.filter(
-                (id) => id !== achievementId,
-              ),
-            };
+      togglePinAchievement: async (achievementId) => {
+        const state = get();
+        if (state.authToken && state.serverConnected) {
+          try {
+            const { user } = await arenaApi.togglePinAchievement(
+              achievementId,
+              state.authToken,
+            );
+            set(mapServerUser(user));
+            return;
+          } catch {
+            // Fallback to local toggle
           }
-          if (state.pinnedAchievements.length >= 3) {
-            return {
-              pinnedAchievements: [
-                ...state.pinnedAchievements.slice(1),
-                achievementId,
-              ],
-            };
-          }
-          return {
+        }
+
+        if (!state.unlockedAchievements.includes(achievementId)) return;
+        const exists = state.pinnedAchievements.includes(achievementId);
+        if (exists) {
+          set({
+            pinnedAchievements: state.pinnedAchievements.filter(
+              (id) => id !== achievementId,
+            ),
+          });
+        } else if (state.pinnedAchievements.length >= 3) {
+          set({
+            pinnedAchievements: [
+              ...state.pinnedAchievements.slice(1),
+              achievementId,
+            ],
+          });
+        } else {
+          set({
             pinnedAchievements: [...state.pinnedAchievements, achievementId],
-          };
-        }),
+          });
+        }
+      },
 
       recordSinglePlayerRun: (run) => {
         const today = getTodayUtcKey();
@@ -362,8 +516,18 @@ export const useProfileStore = create<ProfileState>()(
 );
 
 export function useProfileSummary() {
-  const { username, totalXp, glickoRating, glickoRd } = useProfileStore();
+  const { username, totalXp, glickoRating, glickoRd, isGuest, serverConnected } =
+    useProfileStore();
   const levelInfo = getProfileLevelFromXp(totalXp);
   const tier = getRankTier(glickoRating);
-  return { username, totalXp, glickoRating, glickoRd, levelInfo, tier };
+  return {
+    username,
+    totalXp,
+    glickoRating,
+    glickoRd,
+    isGuest,
+    serverConnected,
+    levelInfo,
+    tier,
+  };
 }

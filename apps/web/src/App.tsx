@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import { HomePage } from './pages/HomePage';
 import { PlayPage } from './pages/PlayPage';
@@ -5,6 +6,8 @@ import { VersusPage } from './pages/VersusPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { Navbar } from './components/Navbar';
 import { SettingsModal } from './components/SettingsModal';
+import { AuthModal } from './components/AuthModal';
+import { useProfileStore } from './stores/profileStore';
 
 function ComingNext({ title, milestone }: { title: string; milestone: string }) {
   return (
@@ -27,9 +30,16 @@ function ComingNext({ title, milestone }: { title: string; milestone: string }) 
 }
 
 export default function App() {
+  const initSession = useProfileStore((s) => s.initSession);
+
+  useEffect(() => {
+    void initSession();
+  }, [initSession]);
+
   return (
     <BrowserRouter>
       <SettingsModal />
+      <AuthModal />
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/play" element={<PlayPage />} />

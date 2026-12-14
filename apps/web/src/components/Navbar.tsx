@@ -3,11 +3,13 @@ import { Settings, User } from 'lucide-react';
 import { useProfileSummary } from '../stores/profileStore';
 import { TetrisArenaLogo } from './TetrisArenaLogo';
 import { useSettingsModal } from './SettingsModal';
+import { useAuthModal } from './AuthModal';
 
 export function Navbar() {
   const { pathname } = useLocation();
-  const { username, levelInfo, tier } = useProfileSummary();
+  const { username, levelInfo, tier, isGuest } = useProfileSummary();
   const openSettings = useSettingsModal((s) => s.open);
+  const openAuth = useAuthModal((s) => s.open);
 
   const navLinkClass = (path: string) =>
     `font-display text-xs tracking-[0.2em] uppercase transition-colors ${
@@ -55,7 +57,7 @@ export function Navbar() {
 
           <Link
             to="/profile"
-            className="hidden items-center gap-3 rounded border border-white/15 bg-[#0D101B] px-3 py-1.5 transition hover:border-[#00F0FF]/50 sm:flex"
+            className="hidden items-center gap-3 rounded border border-white/15 bg-[#0D101B] px-3 py-1.5 transition hover:border-[#00F0FF]/50 lg:flex"
             title="View Profile, XP & Rank"
           >
             <User className="h-4 w-4 text-[#00F0FF]" />
@@ -82,6 +84,16 @@ export function Navbar() {
               </div>
             </div>
           </Link>
+
+          {isGuest && (
+            <button
+              type="button"
+              onClick={() => openAuth('login')}
+              className="font-display rounded border border-white/20 bg-[#0D101B] px-3.5 py-2 text-xs font-bold tracking-[0.14em] text-[#00F0FF] uppercase transition hover:border-[#00F0FF]/70 hover:bg-[#00F0FF]/10"
+            >
+              Sign In
+            </button>
+          )}
 
           <Link
             to="/play"
