@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { registerAuthRoutes } from './routes/auth.js';
 import { registerProfileRoutes } from './routes/profile.js';
+import { registerRunRoutes } from './routes/runs.js';
 
 const PORT = Number(process.env.PORT ?? 4000);
 const CORS_ORIGIN = process.env.CORS_ORIGIN ?? 'http://localhost:5173';
@@ -21,6 +22,7 @@ app.get('/api/health', async () => ({
 
 await registerAuthRoutes(app);
 await registerProfileRoutes(app);
+await registerRunRoutes(app);
 
 try {
   await app.listen({ port: PORT, host: '0.0.0.0' });

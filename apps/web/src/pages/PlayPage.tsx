@@ -6,6 +6,7 @@ import {
   Play,
   RotateCcw,
   Settings,
+  ShieldCheck,
   Undo2,
   Volume2,
   VolumeX,
@@ -17,6 +18,7 @@ import {
   TetrisGame,
   VISIBLE_HEIGHT,
   chooseBotPlacement,
+  exportReplay,
 } from '@tetris-arena/engine';
 import type { BotDifficulty, GameMode, PieceType } from '@tetris-arena/engine';
 import { renderTetrisBoard } from '../canvas/renderBoard';
@@ -24,6 +26,7 @@ import { MiniPieceCanvas } from '../components/MiniPieceCanvas';
 import { TouchControls } from '../components/TouchControls';
 import { useSettingsModal } from '../components/SettingsModal';
 import { soundEngine } from '../audio/soundEngine';
+import { arenaApi } from '../network/api';
 import { useProfileStore, useProfileSummary } from '../stores/profileStore';
 import { useSettingsStore } from '../stores/settingsStore';
 
@@ -123,6 +126,9 @@ export function PlayPage() {
   const [sessionId, setSessionId] = useState(0);
   const [xpEarned, setXpEarned] = useState<number | null>(null);
   const [matchWinner, setMatchWinner] = useState<'player' | 'bot' | null>(null);
+  const [verifyStatus, setVerifyStatus] = useState<'pending' | 'verified' | 'local'>(
+    'pending',
+  );
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const botCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -143,6 +149,7 @@ export function PlayPage() {
   const keybinds = useSettingsStore((s) => s.keybinds);
 
   const recordSinglePlayerRun = useProfileStore((s) => s.recordSinglePlayerRun);
+  const hydrateFromServer = useProfileStore((s) => s.hydrateFromServer);
   const { levelInfo, tier } = useProfileSummary();
 
   const [hud, setHud] = useState<HudSnapshot>({
@@ -170,6 +177,7 @@ export function PlayPage() {
   const startMode = useCallback((mode: GameMode) => {
     setXpEarned(null);
     setMatchWinner(null);
+    setVerifyStatus('pending');
     setSelectedMode(mode);
     setSessionId((n) => n + 1);
   }, []);
@@ -177,6 +185,7 @@ export function PlayPage() {
   const restartCurrent = useCallback(() => {
     setXpEarned(null);
     setMatchWinner(null);
+    setVerifyStatus('pending');
     setSessionId((n) => n + 1);
   }, []);
 
@@ -332,15 +341,62 @@ export function PlayPage() {
       if (selectedMode === 'ai_versus') {
         setMatchWinner(won ? 'player' : 'bot');
       }
-      const gained = recordSinglePlayerRun({
-        mode: selectedMode,
-        score: game.score,
-        lines: game.lines,
-        durationMs: game.getElapsedMs(),
-        pps: game.getPps(),
-        won,
-      });
-      setXpEarned(gained);
+
+      const replay = exportReplay(game);
+      const token = useProfileStore.getState().authToken;
+
+      if (token && selectedMode !== 'zen') {
+        arenaApi
+          .submitVerifiedRun(
+            { replay, claimedScore: game.score, won },
+            token,
+          )
+          .then((res) => {
+            if (res.verified && res.user) {
+              hydrateFromServer(res.user);
+              setXpEarned(res.xpEarned ?? 0);
+              setVerifyStatus('verified');
+            } else {
+              const gained = recordSinglePlayerRun({
+                mode: selectedMode,
+                score: game.score,
+                lines: game.lines,
+                durationMs: game.getElapsedMs(),
+                pps: game.getPps(),
+                won,
+                piecesPlaced: game.piecesPlaced,
+              });
+              setXpEarned(gained);
+              setVerifyStatus('local');
+            }
+          })
+          .catch(() => {
+            const gained = recordSinglePlayerRun({
+              mode: selectedMode,
+              score: game.score,
+              lines: game.lines,
+              durationMs: game.getElapsedMs(),
+              pps: game.getPps(),
+              won,
+              piecesPlaced: game.piecesPlaced,
+            });
+            setXpEarned(gained);
+            setVerifyStatus('local');
+          });
+      } else {
+        const gained = recordSinglePlayerRun({
+          mode: selectedMode,
+          score: game.score,
+          lines: game.lines,
+          durationMs: game.getElapsedMs(),
+          pps: game.getPps(),
+          won,
+          piecesPlaced: game.piecesPlaced,
+        });
+        setXpEarned(gained);
+        setVerifyStatus('local');
+      }
+
       if (won) soundEngine.win();
       else soundEngine.gameover();
     };
@@ -527,6 +583,7 @@ export function PlayPage() {
     colorblindMode,
     reducedMotion,
     recordSinglePlayerRun,
+    hydrateFromServer,
     restartCurrent,
   ]);
 
@@ -830,7 +887,21 @@ export function PlayPage() {
                           : 'Game Over'}
                     </h2>
 
-                    <div className="font-mono-tech mt-4 grid w-full grid-cols-2 gap-2 text-xs">
+                    {selectedMode !== 'zen' && (
+                      <div className="mt-2 inline-flex items-center gap-1 rounded border border-white/10 bg-white/[0.04] px-2.5 py-0.5 font-mono-tech text-[10px]">
+                        {verifyStatus === 'verified' ? (
+                          <span className="inline-flex items-center gap-1 text-[#00FF88]">
+                            <ShieldCheck className="h-3 w-3" /> SERVER REPLAY VERIFIED
+                          </span>
+                        ) : verifyStatus === 'local' ? (
+                          <span className="text-slate-400">SAVED LOCALLY</span>
+                        ) : (
+                          <span className="text-[#00F0FF]">VERIFYING REPLAY...</span>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="font-mono-tech mt-3 grid w-full grid-cols-2 gap-2 text-xs">
                       <div className="rounded border border-white/10 bg-white/[0.03] p-2">
                         <div className="text-[10px] text-slate-500">SCORE</div>
                         <div className="font-bold text-[#00F0FF]">
@@ -846,7 +917,7 @@ export function PlayPage() {
                     </div>
 
                     {xpEarned !== null && (
-                      <div className="mt-4 w-full rounded border border-[#00F0FF]/30 bg-[#0A0E1A] p-3 text-left">
+                      <div className="mt-3 w-full rounded border border-[#00F0FF]/30 bg-[#0A0E1A] p-3 text-left">
                         <div className="flex items-center justify-between text-[11px]">
                           <span className="font-display font-bold text-[#00F0FF]">
                             LVL {levelInfo.level} ·{' '}
@@ -865,7 +936,7 @@ export function PlayPage() {
                       </div>
                     )}
 
-                    <div className="mt-5 flex w-full gap-2.5">
+                    <div className="mt-4 flex w-full gap-2.5">
                       <button
                         type="button"
                         onClick={restartCurrent}
@@ -968,7 +1039,6 @@ export function PlayPage() {
           )}
         </div>
 
-        {/* Mobile / Tablet Neon Touch Keypad */}
         <TouchControls
           onHoldStart={handleTouchHoldStart}
           onHoldEnd={handleTouchHoldEnd}

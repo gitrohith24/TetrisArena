@@ -1,4 +1,4 @@
-import type { GameMode } from '@tetris-arena/engine';
+import type { GameMode, ReplayPayload, VerifiedRunResult } from '@tetris-arena/engine';
 
 export const API_BASE_URL =
   (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:4000';
@@ -54,6 +54,28 @@ export interface AuthResponse {
   token: string;
   user: ServerUserProfile;
   upgradedFromGuest?: boolean;
+}
+
+export interface SubmitRunResponse {
+  verified: boolean;
+  runId?: string;
+  xpEarned?: number;
+  verifiedStats?: VerifiedRunResult;
+  user?: ServerUserProfile;
+  error?: string;
+}
+
+export interface StoredReplayRun {
+  id: string;
+  userId: string;
+  username: string;
+  mode: GameMode;
+  score: number;
+  lines: number;
+  durationMs: number;
+  pps: number;
+  replay: ReplayPayload;
+  createdAt: string;
 }
 
 async function request<T>(
@@ -137,6 +159,28 @@ export const arenaApi = {
     return request<{ user: ServerUserProfile }>(
       `/api/achievements/${encodeURIComponent(achievementId)}/pin`,
       { method: 'POST', token },
+    );
+  },
+
+  submitVerifiedRun(
+    payload: {
+      replay: ReplayPayload;
+      claimedScore: number;
+      won: boolean;
+    },
+    token: string,
+  ) {
+    return request<SubmitRunResponse>('/api/runs', {
+      method: 'POST',
+      token,
+      body: payload,
+    });
+  },
+
+  getReplay(runId: string) {
+    return request<{ run: StoredReplayRun }>(
+      `/api/runs/${encodeURIComponent(runId)}`,
+      { method: 'GET' },
     );
   },
 };
