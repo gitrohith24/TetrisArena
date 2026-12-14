@@ -1,11 +1,13 @@
 import { Link, useLocation } from 'react-router-dom';
-import { User } from 'lucide-react';
+import { Settings, User } from 'lucide-react';
 import { useProfileSummary } from '../stores/profileStore';
 import { TetrisArenaLogo } from './TetrisArenaLogo';
+import { useSettingsModal } from './SettingsModal';
 
 export function Navbar() {
   const { pathname } = useLocation();
   const { username, levelInfo, tier } = useProfileSummary();
+  const openSettings = useSettingsModal((s) => s.open);
 
   const navLinkClass = (path: string) =>
     `font-display text-xs tracking-[0.2em] uppercase transition-colors ${
@@ -17,7 +19,6 @@ export function Navbar() {
   return (
     <header className="sticky top-0 z-40 border-b border-white/10 bg-[#06070B]/80 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-8">
-        {/* Exact Top-Left Logo */}
         <Link
           to="/"
           className="group flex items-center select-none transition-transform hover:scale-[1.02]"
@@ -26,7 +27,6 @@ export function Navbar() {
           <TetrisArenaLogo height={26} />
         </Link>
 
-        {/* Center Nav */}
         <nav className="hidden items-center gap-8 md:flex">
           <Link to="/play" className={navLinkClass('/play')}>
             Play
@@ -42,8 +42,17 @@ export function Navbar() {
           </Link>
         </nav>
 
-        {/* Right Side: Live Profile XP Pill + Play Free */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={openSettings}
+            className="flex h-9 w-9 items-center justify-center rounded border border-white/15 bg-[#0D101B] text-slate-300 transition hover:border-[#00F0FF]/60 hover:text-[#00F0FF]"
+            title="Arena Settings"
+            aria-label="Arena Settings"
+          >
+            <Settings className="h-4 w-4" />
+          </button>
+
           <Link
             to="/profile"
             className="hidden items-center gap-3 rounded border border-white/15 bg-[#0D101B] px-3 py-1.5 transition hover:border-[#00F0FF]/50 sm:flex"

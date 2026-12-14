@@ -5,6 +5,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Settings,
   Undo2,
   Volume2,
   VolumeX,
@@ -20,6 +21,8 @@ import {
 import type { BotDifficulty, GameMode, PieceType } from '@tetris-arena/engine';
 import { renderTetrisBoard } from '../canvas/renderBoard';
 import { MiniPieceCanvas } from '../components/MiniPieceCanvas';
+import { TouchControls } from '../components/TouchControls';
+import { useSettingsModal } from '../components/SettingsModal';
 import { soundEngine } from '../audio/soundEngine';
 import { useProfileStore, useProfileSummary } from '../stores/profileStore';
 import { useSettingsStore } from '../stores/settingsStore';
@@ -126,8 +129,10 @@ export function PlayPage() {
   const gameRef = useRef<TetrisGame | null>(null);
   const botGameRef = useRef<TetrisGame | null>(null);
   const pressedKeysRef = useRef<Set<string>>(new Set());
+  const touchHeldMaskRef = useRef<number>(0);
   const oneShotMaskRef = useRef<number>(0);
 
+  const openSettings = useSettingsModal((s) => s.open);
   const soundEnabled = useSettingsStore((s) => s.soundEnabled);
   const setSoundEnabled = useSettingsStore((s) => s.setSoundEnabled);
   const glowIntensity = useSettingsStore((s) => s.glowIntensity);
@@ -187,7 +192,22 @@ export function PlayPage() {
     oneShotMaskRef.current |= INPUT.UNDO;
   }, []);
 
-  // Main fixed-60Hz simulation + 60-144 FPS Canvas loop
+  const handleTouchHoldStart = useCallback((bit: number) => {
+    touchHeldMaskRef.current |= bit;
+    if (bit === INPUT.LEFT || bit === INPUT.RIGHT) soundEngine.move();
+  }, []);
+
+  const handleTouchHoldEnd = useCallback((bit: number) => {
+    touchHeldMaskRef.current &= ~bit;
+  }, []);
+
+  const handleTouchTap = useCallback((bit: number) => {
+    oneShotMaskRef.current |= bit;
+    if (bit === INPUT.ROTATE_CW || bit === INPUT.ROTATE_CCW) soundEngine.rotate();
+    if (bit === INPUT.HOLD) soundEngine.hold();
+    if (bit === INPUT.HARD_DROP) soundEngine.hardDrop();
+  }, []);
+
   useEffect(() => {
     if (!selectedMode) return;
     const canvas = canvasRef.current;
@@ -224,6 +244,7 @@ export function PlayPage() {
     botGameRef.current = botGame;
 
     pressedKeysRef.current.clear();
+    touchHeldMaskRef.current = 0;
     oneShotMaskRef.current = 0;
 
     let flashRows: number[] = [];
@@ -233,13 +254,13 @@ export function PlayPage() {
     let lastCountdownNum = game.getCountdownNumber();
     let runRecorded = false;
 
-    // AI Bot controller state
     const botProfile = BOT_PROFILES[botDifficulty];
     let botCooldown = botProfile.thinkIntervalTicks;
     let botTarget: { x: number; rotation: number } | null = null;
     let botStepTicks = 0;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (useSettingsModal.getState().isOpen) return;
       if (
         ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)
       ) {
@@ -284,7 +305,7 @@ export function PlayPage() {
 
     const buildInputMask = (): number => {
       const k = pressedKeysRef.current;
-      let mask = oneShotMaskRef.current;
+      let mask = oneShotMaskRef.current | touchHeldMaskRef.current;
       oneShotMaskRef.current = 0;
 
       if (k.has(keybinds.left)) mask |= INPUT.LEFT;
@@ -332,7 +353,6 @@ export function PlayPage() {
       while (accumulator >= TICK_MS) {
         accumulator -= TICK_MS;
 
-        // Countdown audio ticks
         const prevStatus = game.status;
         const events = game.tick(buildInputMask());
 
@@ -380,7 +400,6 @@ export function PlayPage() {
           }
         }
 
-        // Step AI Opponent in AI Versus mode
         if (botGame && game.status === 'playing' && botGame.status !== 'gameover') {
           let botMask = 0;
           if (botGame.status === 'playing') {
@@ -434,7 +453,6 @@ export function PlayPage() {
         }
       }
 
-      // Render player neon canvas
       renderTetrisBoard(
         ctx,
         game.board,
@@ -449,7 +467,6 @@ export function PlayPage() {
         },
       );
 
-      // Render AI Bot canvas if in AI Versus
       if (botCtx && botGame) {
         renderTetrisBoard(
           botCtx,
@@ -464,7 +481,6 @@ export function PlayPage() {
         );
       }
 
-      // Sync React HUD at ~15Hz (zero React overhead during gameplay)
       hudThrottle++;
       if (hudThrottle % 4 === 0 || game.status !== 'playing') {
         setHud({
@@ -514,13 +530,9 @@ export function PlayPage() {
     restartCurrent,
   ]);
 
-  // ---------------------------------------------------------------------------
-  // VIEW 1: 6-MODE SELECTOR (Matches Reference Screenshot 2)
-  // ---------------------------------------------------------------------------
   if (!selectedMode) {
     return (
-      <div className="min-h-screen bg-[#06070B] text-white flex flex-col">
-        {/* Minimal Top Header */}
+      <div className="flex min-h-screen flex-col bg-[#06070B] text-white">
         <header className="flex h-14 items-center justify-between border-b border-white/10 px-6">
           <Link
             to="/"
@@ -532,7 +544,14 @@ export function PlayPage() {
           <span className="font-display text-xs font-bold tracking-[0.25em] text-[#00F0FF] uppercase">
             Single Player
           </span>
-          <div className="w-16" />
+          <button
+            type="button"
+            onClick={openSettings}
+            className="text-slate-400 transition hover:text-[#00F0FF]"
+            title="Arena Settings"
+          >
+            <Settings className="h-4 w-4" />
+          </button>
         </header>
 
         <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center px-6 py-12">
@@ -567,7 +586,6 @@ export function PlayPage() {
                   </p>
                 </div>
 
-                {/* Difficulty selector pills for AI Versus */}
                 {card.id === 'ai_versus' && (
                   <div
                     className="mt-4 flex flex-wrap gap-1.5"
@@ -600,14 +618,10 @@ export function PlayPage() {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // VIEW 2: ACTIVE GAME ARENA (Matches Reference Screenshots 3 & 4)
-  // ---------------------------------------------------------------------------
   const activeModeMeta = MODE_CARDS.find((m) => m.id === selectedMode)!;
 
   return (
-    <div className="min-h-screen bg-[#05060A] text-white flex flex-col select-none">
-      {/* Clean Minimal In-Game Header */}
+    <div className="flex min-h-screen flex-col bg-[#05060A] text-white select-none">
       <header className="flex h-14 items-center justify-between border-b border-white/10 px-6">
         <button
           type="button"
@@ -627,6 +641,15 @@ export function PlayPage() {
         </span>
 
         <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={openSettings}
+            className="text-slate-400 transition hover:text-[#00F0FF]"
+            title="Arena Settings"
+          >
+            <Settings className="h-4 w-4" />
+          </button>
+
           <button
             type="button"
             onClick={() => setSoundEnabled(!soundEnabled)}
@@ -654,300 +677,303 @@ export function PlayPage() {
         </div>
       </header>
 
-      {/* Main Arena Layout */}
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-wrap items-center justify-center gap-8 px-4 py-8">
-        {/* PLAYER ARENA CLUSTER */}
-        <div className="flex items-start gap-5">
-          {/* LEFT HUD: HOLD, SCORE, LEVEL, LINES */}
-          <aside className="flex w-28 flex-col gap-3">
-            <div>
-              <div className="font-display mb-1.5 text-right text-[10px] tracking-[0.2em] text-slate-500 uppercase">
-                Hold
-              </div>
-              <div className="flex h-[74px] items-center justify-center rounded border border-[#00F0FF]/25 bg-[#090B12]">
-                <MiniPieceCanvas
-                  piece={hud.holdPiece}
-                  width={92}
-                  height={62}
-                  cellSize={16}
-                  glowIntensity={glowIntensity}
-                  dimmed={!hud.canHold}
-                />
-              </div>
-            </div>
-
-            <div className="rounded border border-[#00F0FF]/20 bg-[#090B12] px-3 py-2.5">
-              <div className="font-display text-[10px] tracking-[0.18em] text-slate-500 uppercase">
-                Score
-              </div>
-              <div className="font-display mt-1 text-lg font-bold text-[#00F0FF]">
-                {hud.score.toLocaleString()}
-              </div>
-            </div>
-
-            <div className="rounded border border-[#00F0FF]/20 bg-[#090B12] px-3 py-2.5">
-              <div className="font-display text-[10px] tracking-[0.18em] text-slate-500 uppercase">
-                Level
-              </div>
-              <div className="font-display mt-1 text-lg font-bold text-[#00F0FF]">
-                {hud.level}
-              </div>
-            </div>
-
-            <div className="rounded border border-[#00F0FF]/20 bg-[#090B12] px-3 py-2.5">
-              <div className="font-display text-[10px] tracking-[0.18em] text-slate-500 uppercase">
-                {selectedMode === 'sprint'
-                  ? 'Lines / 40'
-                  : selectedMode === 'cheese'
-                    ? 'Cheese Left'
-                    : 'Lines'}
-              </div>
-              <div className="font-display mt-1 text-lg font-bold text-[#00F0FF]">
-                {selectedMode === 'cheese' ? hud.cheeseRemaining : hud.lines}
-              </div>
-            </div>
-
-            {/* Mode-Specific Timer / Zen Undo */}
-            {(selectedMode === 'sprint' ||
-              selectedMode === 'ultra' ||
-              selectedMode === 'cheese') && (
-              <div className="rounded border border-[#00FF88]/25 bg-[#090B12] px-3 py-2.5">
-                <div className="font-display text-[10px] tracking-[0.18em] text-slate-500 uppercase">
-                  {selectedMode === 'ultra' ? 'Time Left' : 'Time'}
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col items-center justify-center px-4 py-6">
+        <div className="flex flex-wrap items-center justify-center gap-8">
+          <div className="flex items-start gap-4 sm:gap-5">
+            {/* LEFT HUD */}
+            <aside className="flex w-24 flex-col gap-3 sm:w-28">
+              <div>
+                <div className="font-display mb-1.5 text-right text-[10px] tracking-[0.2em] text-slate-500 uppercase">
+                  Hold
                 </div>
-                <div className="font-mono-tech mt-1 text-sm font-bold text-[#00FF88]">
-                  {formatClock(
-                    selectedMode === 'ultra' ? hud.ultraRemainingMs : hud.elapsedMs,
-                  )}
-                </div>
-              </div>
-            )}
-
-            {selectedMode === 'zen' && (
-              <button
-                type="button"
-                onClick={triggerUndo}
-                className="font-display flex items-center justify-center gap-1.5 rounded border border-[#B026FF]/40 bg-[#B026FF]/10 py-2 text-[10px] font-bold tracking-[0.18em] text-[#B026FF] uppercase transition hover:bg-[#B026FF]/20"
-              >
-                <Undo2 className="h-3.5 w-3.5" /> Undo (U)
-              </button>
-            )}
-          </aside>
-
-          {/* CENTER: GARBAGE METER + GLOWING 10x20 PLAYFIELD */}
-          <div className="relative flex items-stretch gap-1.5">
-            {selectedMode === 'ai_versus' && (
-              <div className="flex w-2.5 flex-col justify-end overflow-hidden rounded-sm border border-white/10 bg-[#090B12]">
-                <div
-                  className="w-full bg-[#FF2A4B] shadow-[0_0_12px_rgba(255,42,75,0.85)] transition-all duration-150"
-                  style={{ height: `${Math.min(100, (hud.pendingGarbage / 20) * 100)}%` }}
-                />
-              </div>
-            )}
-
-            <div className="board-glow-frame relative rounded bg-[#070910] p-0.5">
-              <canvas
-                ref={canvasRef}
-                style={{
-                  width: `${BOARD_WIDTH * MAIN_CELL}px`,
-                  height: `${VISIBLE_HEIGHT * MAIN_CELL}px`,
-                }}
-                className="block rounded-sm"
-              />
-
-              {/* Glowing 3-2-1 Countdown Overlay */}
-              {hud.status === 'countdown' && hud.countdown > 0 && (
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35">
-                  <span className="neon-cyan-text font-display text-7xl font-black">
-                    {hud.countdown}
-                  </span>
-                </div>
-              )}
-
-              {/* Dynamic Action Callout (T-Spin / Tetris / Combo / Milestone) */}
-              {hud.callout && hud.status === 'playing' && (
-                <div className="pointer-events-none absolute inset-x-0 top-12 flex justify-center">
-                  <span className="font-display rounded border border-[#00F0FF]/40 bg-[#06070B]/85 px-3 py-1 text-xs font-bold tracking-[0.18em] text-[#00F0FF] shadow-[0_0_18px_rgba(0,240,255,0.4)]">
-                    {hud.callout}
-                  </span>
-                </div>
-              )}
-
-              {/* Pause Overlay */}
-              {hud.status === 'paused' && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#06070B]/85 backdrop-blur-sm">
-                  <h2 className="neon-cyan-text font-display text-2xl font-black tracking-[0.2em] uppercase">
-                    Paused
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={togglePause}
-                    className="neon-cyan-btn font-display rounded px-6 py-2.5 text-xs font-bold tracking-[0.18em] uppercase"
-                  >
-                    Resume
-                  </button>
-                  <button
-                    type="button"
-                    onClick={restartCurrent}
-                    className="font-display rounded border border-white/20 px-6 py-2 text-xs tracking-[0.18em] text-slate-300 uppercase hover:border-[#00F0FF] hover:text-[#00F0FF]"
-                  >
-                    Restart
-                  </button>
-                </div>
-              )}
-
-              {/* Game Over / Victory Overlay with XP Progress Bar */}
-              {(hud.status === 'gameover' || hud.status === 'won') && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#06070B]/92 p-6 text-center backdrop-blur-sm">
-                  <h2
-                    className={`font-display text-2xl font-black tracking-[0.18em] uppercase ${
-                      hud.status === 'won' ? 'neon-cyan-text' : 'neon-pink-text'
-                    }`}
-                  >
-                    {selectedMode === 'ai_versus'
-                      ? matchWinner === 'player'
-                        ? 'Victory!'
-                        : 'Bot Wins'
-                      : hud.status === 'won'
-                        ? 'Complete!'
-                        : 'Game Over'}
-                  </h2>
-
-                  <div className="font-mono-tech mt-4 grid w-full grid-cols-2 gap-2 text-xs">
-                    <div className="rounded border border-white/10 bg-white/[0.03] p-2">
-                      <div className="text-[10px] text-slate-500">SCORE</div>
-                      <div className="font-bold text-[#00F0FF]">
-                        {hud.score.toLocaleString()}
-                      </div>
-                    </div>
-                    <div className="rounded border border-white/10 bg-white/[0.03] p-2">
-                      <div className="text-[10px] text-slate-500">TIME / PPS</div>
-                      <div className="font-bold text-white">
-                        {formatClock(hud.elapsedMs)} · {hud.pps}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Live Profile XP Gain */}
-                  {xpEarned !== null && (
-                    <div className="mt-4 w-full rounded border border-[#00F0FF]/30 bg-[#0A0E1A] p-3 text-left">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="font-display font-bold text-[#00F0FF]">
-                          LVL {levelInfo.level} ·{' '}
-                          <span style={{ color: tier.color }}>{tier.name}</span>
-                        </span>
-                        <span className="font-mono-tech font-bold text-[#00FF88]">
-                          +{xpEarned} XP
-                        </span>
-                      </div>
-                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/10">
-                        <div
-                          className="h-full bg-gradient-to-r from-[#00F0FF] to-[#FF006E] transition-all duration-500"
-                          style={{ width: `${levelInfo.progressPercent}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="mt-5 flex w-full gap-2.5">
-                    <button
-                      type="button"
-                      onClick={restartCurrent}
-                      className="neon-cyan-btn font-display flex flex-1 items-center justify-center gap-1.5 rounded py-2.5 text-xs font-bold tracking-[0.14em] uppercase"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" /> Play Again
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedMode(null)}
-                      className="font-display rounded border border-white/20 px-4 py-2.5 text-xs tracking-[0.14em] text-slate-300 uppercase hover:border-[#00F0FF]"
-                    >
-                      Modes
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* RIGHT HUD: NEXT QUEUE (4 PIECES), COMBO, PPS */}
-          <aside className="flex w-28 flex-col gap-3">
-            <div>
-              <div className="font-display mb-1.5 text-[10px] tracking-[0.2em] text-slate-500 uppercase">
-                Next
-              </div>
-              <div className="flex flex-col items-center gap-1 rounded border border-[#00F0FF]/25 bg-[#090B12] py-2">
-                {hud.nextQueue.map((piece, idx) => (
+                <div className="flex h-[74px] items-center justify-center rounded border border-[#00F0FF]/25 bg-[#090B12]">
                   <MiniPieceCanvas
-                    key={`${idx}-${piece}`}
-                    piece={piece}
+                    piece={hud.holdPiece}
                     width={92}
-                    height={54}
-                    cellSize={idx === 0 ? 17 : 15}
-                    glowIntensity={idx === 0 ? glowIntensity : glowIntensity * 0.85}
+                    height={62}
+                    cellSize={16}
+                    glowIntensity={glowIntensity}
+                    dimmed={!hud.canHold}
                   />
-                ))}
-              </div>
-            </div>
-
-            <div className="rounded border border-[#FF006E]/25 bg-[#090B12] px-3 py-2.5">
-              <div className="font-display text-[10px] tracking-[0.18em] text-slate-500 uppercase">
-                Combo
-              </div>
-              <div className="font-display mt-1 text-lg font-bold text-[#FF006E]">
-                {hud.combo > 0 ? `${hud.combo}x` : '—'}
-              </div>
-            </div>
-
-            <div className="rounded border border-white/10 bg-[#090B12] px-3 py-2">
-              <div className="font-display text-[10px] tracking-[0.18em] text-slate-500 uppercase">
-                PPS
-              </div>
-              <div className="font-mono-tech mt-0.5 text-sm font-bold text-slate-200">
-                {hud.pps.toFixed(2)}
-              </div>
-            </div>
-          </aside>
-        </div>
-
-        {/* AI BOT BOARD (Shown in AI Versus mode) */}
-        {selectedMode === 'ai_versus' && (
-          <section className="flex flex-col items-center rounded border border-[#FF2A4B]/30 bg-[#090B12]/90 p-4">
-            <div className="mb-2 flex w-full items-center justify-between">
-              <span className="font-display text-[11px] font-bold tracking-[0.18em] text-[#FF2A4B] uppercase">
-                AI · {botDifficulty}
-              </span>
-              <span className="font-mono-tech text-[11px] text-slate-400">
-                APM {hud.botApm}
-              </span>
-            </div>
-
-            <div className="flex items-stretch gap-1.5">
-              <div className="flex w-2 flex-col justify-end overflow-hidden rounded-sm border border-white/10 bg-black">
-                <div
-                  className="w-full bg-[#00F0FF] transition-all duration-150"
-                  style={{ height: `${Math.min(100, (hud.botPendingGarbage / 20) * 100)}%` }}
-                />
+                </div>
               </div>
 
-              <div className="rounded border border-[#FF2A4B]/40 bg-[#070910] p-0.5">
+              <div className="rounded border border-[#00F0FF]/20 bg-[#090B12] px-3 py-2.5">
+                <div className="font-display text-[10px] tracking-[0.18em] text-slate-500 uppercase">
+                  Score
+                </div>
+                <div className="font-display mt-1 text-base font-bold text-[#00F0FF] sm:text-lg">
+                  {hud.score.toLocaleString()}
+                </div>
+              </div>
+
+              <div className="rounded border border-[#00F0FF]/20 bg-[#090B12] px-3 py-2.5">
+                <div className="font-display text-[10px] tracking-[0.18em] text-slate-500 uppercase">
+                  Level
+                </div>
+                <div className="font-display mt-1 text-base font-bold text-[#00F0FF] sm:text-lg">
+                  {hud.level}
+                </div>
+              </div>
+
+              <div className="rounded border border-[#00F0FF]/20 bg-[#090B12] px-3 py-2.5">
+                <div className="font-display text-[10px] tracking-[0.18em] text-slate-500 uppercase">
+                  {selectedMode === 'sprint'
+                    ? 'Lines / 40'
+                    : selectedMode === 'cheese'
+                      ? 'Cheese Left'
+                      : 'Lines'}
+                </div>
+                <div className="font-display mt-1 text-base font-bold text-[#00F0FF] sm:text-lg">
+                  {selectedMode === 'cheese' ? hud.cheeseRemaining : hud.lines}
+                </div>
+              </div>
+
+              {(selectedMode === 'sprint' ||
+                selectedMode === 'ultra' ||
+                selectedMode === 'cheese') && (
+                <div className="rounded border border-[#00FF88]/25 bg-[#090B12] px-3 py-2.5">
+                  <div className="font-display text-[10px] tracking-[0.18em] text-slate-500 uppercase">
+                    {selectedMode === 'ultra' ? 'Time Left' : 'Time'}
+                  </div>
+                  <div className="font-mono-tech mt-1 text-sm font-bold text-[#00FF88]">
+                    {formatClock(
+                      selectedMode === 'ultra' ? hud.ultraRemainingMs : hud.elapsedMs,
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {selectedMode === 'zen' && (
+                <button
+                  type="button"
+                  onClick={triggerUndo}
+                  className="font-display flex items-center justify-center gap-1.5 rounded border border-[#B026FF]/40 bg-[#B026FF]/10 py-2 text-[10px] font-bold tracking-[0.18em] text-[#B026FF] uppercase transition hover:bg-[#B026FF]/20"
+                >
+                  <Undo2 className="h-3.5 w-3.5" /> Undo (U)
+                </button>
+              )}
+            </aside>
+
+            {/* CENTER BOARD */}
+            <div className="relative flex items-stretch gap-1.5">
+              {selectedMode === 'ai_versus' && (
+                <div className="flex w-2.5 flex-col justify-end overflow-hidden rounded-sm border border-white/10 bg-[#090B12]">
+                  <div
+                    className="w-full bg-[#FF2A4B] shadow-[0_0_12px_rgba(255,42,75,0.85)] transition-all duration-150"
+                    style={{ height: `${Math.min(100, (hud.pendingGarbage / 20) * 100)}%` }}
+                  />
+                </div>
+              )}
+
+              <div className="board-glow-frame relative rounded bg-[#070910] p-0.5">
                 <canvas
-                  ref={botCanvasRef}
+                  ref={canvasRef}
                   style={{
-                    width: `${BOARD_WIDTH * BOT_CELL}px`,
-                    height: `${VISIBLE_HEIGHT * BOT_CELL}px`,
+                    width: `${BOARD_WIDTH * MAIN_CELL}px`,
+                    height: `${VISIBLE_HEIGHT * MAIN_CELL}px`,
                   }}
                   className="block rounded-sm"
                 />
+
+                {hud.status === 'countdown' && hud.countdown > 0 && (
+                  <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35">
+                    <span className="neon-cyan-text font-display text-7xl font-black">
+                      {hud.countdown}
+                    </span>
+                  </div>
+                )}
+
+                {hud.callout && hud.status === 'playing' && (
+                  <div className="pointer-events-none absolute inset-x-0 top-12 flex justify-center">
+                    <span className="font-display rounded border border-[#00F0FF]/40 bg-[#06070B]/85 px-3 py-1 text-xs font-bold tracking-[0.18em] text-[#00F0FF] shadow-[0_0_18px_rgba(0,240,255,0.4)]">
+                      {hud.callout}
+                    </span>
+                  </div>
+                )}
+
+                {hud.status === 'paused' && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#06070B]/85 backdrop-blur-sm">
+                    <h2 className="neon-cyan-text font-display text-2xl font-black tracking-[0.2em] uppercase">
+                      Paused
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={togglePause}
+                      className="neon-cyan-btn font-display rounded px-6 py-2.5 text-xs font-bold tracking-[0.18em] uppercase"
+                    >
+                      Resume
+                    </button>
+                    <button
+                      type="button"
+                      onClick={restartCurrent}
+                      className="font-display rounded border border-white/20 px-6 py-2 text-xs tracking-[0.18em] text-slate-300 uppercase hover:border-[#00F0FF] hover:text-[#00F0FF]"
+                    >
+                      Restart
+                    </button>
+                  </div>
+                )}
+
+                {(hud.status === 'gameover' || hud.status === 'won') && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#06070B]/92 p-6 text-center backdrop-blur-sm">
+                    <h2
+                      className={`font-display text-2xl font-black tracking-[0.18em] uppercase ${
+                        hud.status === 'won' ? 'neon-cyan-text' : 'neon-pink-text'
+                      }`}
+                    >
+                      {selectedMode === 'ai_versus'
+                        ? matchWinner === 'player'
+                          ? 'Victory!'
+                          : 'Bot Wins'
+                        : hud.status === 'won'
+                          ? 'Complete!'
+                          : 'Game Over'}
+                    </h2>
+
+                    <div className="font-mono-tech mt-4 grid w-full grid-cols-2 gap-2 text-xs">
+                      <div className="rounded border border-white/10 bg-white/[0.03] p-2">
+                        <div className="text-[10px] text-slate-500">SCORE</div>
+                        <div className="font-bold text-[#00F0FF]">
+                          {hud.score.toLocaleString()}
+                        </div>
+                      </div>
+                      <div className="rounded border border-white/10 bg-white/[0.03] p-2">
+                        <div className="text-[10px] text-slate-500">TIME / PPS</div>
+                        <div className="font-bold text-white">
+                          {formatClock(hud.elapsedMs)} · {hud.pps}
+                        </div>
+                      </div>
+                    </div>
+
+                    {xpEarned !== null && (
+                      <div className="mt-4 w-full rounded border border-[#00F0FF]/30 bg-[#0A0E1A] p-3 text-left">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-display font-bold text-[#00F0FF]">
+                            LVL {levelInfo.level} ·{' '}
+                            <span style={{ color: tier.color }}>{tier.name}</span>
+                          </span>
+                          <span className="font-mono-tech font-bold text-[#00FF88]">
+                            +{xpEarned} XP
+                          </span>
+                        </div>
+                        <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/10">
+                          <div
+                            className="h-full bg-gradient-to-r from-[#00F0FF] to-[#FF006E] transition-all duration-500"
+                            style={{ width: `${levelInfo.progressPercent}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="mt-5 flex w-full gap-2.5">
+                      <button
+                        type="button"
+                        onClick={restartCurrent}
+                        className="neon-cyan-btn font-display flex flex-1 items-center justify-center gap-1.5 rounded py-2.5 text-xs font-bold tracking-[0.14em] uppercase"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" /> Play Again
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedMode(null)}
+                        className="font-display rounded border border-white/20 px-4 py-2.5 text-xs tracking-[0.14em] text-slate-300 uppercase hover:border-[#00F0FF]"
+                      >
+                        Modes
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
-            <div className="font-mono-tech mt-2.5 flex w-full justify-between text-[11px] text-slate-400">
-              <span>SCORE {hud.botScore.toLocaleString()}</span>
-              <span>LINES {hud.botLines}</span>
-            </div>
-          </section>
-        )}
+            {/* RIGHT HUD */}
+            <aside className="flex w-24 flex-col gap-3 sm:w-28">
+              <div>
+                <div className="font-display mb-1.5 text-[10px] tracking-[0.2em] text-slate-500 uppercase">
+                  Next
+                </div>
+                <div className="flex flex-col items-center gap-1 rounded border border-[#00F0FF]/25 bg-[#090B12] py-2">
+                  {hud.nextQueue.map((piece, idx) => (
+                    <MiniPieceCanvas
+                      key={`${idx}-${piece}`}
+                      piece={piece}
+                      width={92}
+                      height={54}
+                      cellSize={idx === 0 ? 17 : 15}
+                      glowIntensity={idx === 0 ? glowIntensity : glowIntensity * 0.85}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded border border-[#FF006E]/25 bg-[#090B12] px-3 py-2.5">
+                <div className="font-display text-[10px] tracking-[0.18em] text-slate-500 uppercase">
+                  Combo
+                </div>
+                <div className="font-display mt-1 text-lg font-bold text-[#FF006E]">
+                  {hud.combo > 0 ? `${hud.combo}x` : '—'}
+                </div>
+              </div>
+
+              <div className="rounded border border-white/10 bg-[#090B12] px-3 py-2">
+                <div className="font-display text-[10px] tracking-[0.18em] text-slate-500 uppercase">
+                  PPS
+                </div>
+                <div className="font-mono-tech mt-0.5 text-sm font-bold text-slate-200">
+                  {hud.pps.toFixed(2)}
+                </div>
+              </div>
+            </aside>
+          </div>
+
+          {/* AI BOT BOARD */}
+          {selectedMode === 'ai_versus' && (
+            <section className="flex flex-col items-center rounded border border-[#FF2A4B]/30 bg-[#090B12]/90 p-4">
+              <div className="mb-2 flex w-full items-center justify-between">
+                <span className="font-display text-[11px] font-bold tracking-[0.18em] text-[#FF2A4B] uppercase">
+                  AI · {botDifficulty}
+                </span>
+                <span className="font-mono-tech text-[11px] text-slate-400">
+                  APM {hud.botApm}
+                </span>
+              </div>
+
+              <div className="flex items-stretch gap-1.5">
+                <div className="flex w-2 flex-col justify-end overflow-hidden rounded-sm border border-white/10 bg-black">
+                  <div
+                    className="w-full bg-[#00F0FF] transition-all duration-150"
+                    style={{
+                      height: `${Math.min(100, (hud.botPendingGarbage / 20) * 100)}%`,
+                    }}
+                  />
+                </div>
+
+                <div className="rounded border border-[#FF2A4B]/40 bg-[#070910] p-0.5">
+                  <canvas
+                    ref={botCanvasRef}
+                    style={{
+                      width: `${BOARD_WIDTH * BOT_CELL}px`,
+                      height: `${VISIBLE_HEIGHT * BOT_CELL}px`,
+                    }}
+                    className="block rounded-sm"
+                  />
+                </div>
+              </div>
+
+              <div className="font-mono-tech mt-2.5 flex w-full justify-between text-[11px] text-slate-400">
+                <span>SCORE {hud.botScore.toLocaleString()}</span>
+                <span>LINES {hud.botLines}</span>
+              </div>
+            </section>
+          )}
+        </div>
+
+        {/* Mobile / Tablet Neon Touch Keypad */}
+        <TouchControls
+          onHoldStart={handleTouchHoldStart}
+          onHoldEnd={handleTouchHoldEnd}
+          onTap={handleTouchTap}
+        />
       </main>
     </div>
   );
