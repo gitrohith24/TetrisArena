@@ -11,6 +11,7 @@ import {
   Gamepad2,
   LogOut,
   Pin,
+  Play,
   Shield,
   Sparkles,
   Target,
@@ -661,7 +662,7 @@ export function ProfilePage() {
                       <th className="pb-2.5 pr-4">PPS</th>
                       <th className="pb-2.5 pr-4">Duration</th>
                       <th className="pb-2.5 pr-4">XP Earned</th>
-                      <th className="pb-2.5 text-right">Played</th>
+                      <th className="pb-2.5 text-right">Replay</th>
                     </tr>
                   </thead>
                   <tbody className="font-mono-tech divide-y divide-white/5">
@@ -683,11 +684,18 @@ export function ProfilePage() {
                         <td className="py-2.5 pr-4 font-bold text-[#00FF88]">
                           +{item.xpEarned} XP
                         </td>
-                        <td className="py-2.5 text-right text-slate-500">
-                          {new Date(item.playedAt).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                        <td className="py-2.5 text-right">
+                          {item.verified ? (
+                            <Link
+                              to={`/replays/${item.id}`}
+                              className="font-display inline-flex items-center gap-1 rounded border border-[#00F0FF]/35 bg-[#00F0FF]/10 px-2.5 py-1 text-[10px] font-bold tracking-[0.14em] text-[#00F0FF] uppercase transition hover:border-[#00F0FF] hover:bg-[#00F0FF]/20"
+                            >
+                              <Play className="h-2.5 w-2.5 fill-current" />
+                              Watch
+                            </Link>
+                          ) : (
+                            <span className="text-[11px] text-slate-600">Local</span>
+                          )}
                         </td>
                       </tr>
                     ))}

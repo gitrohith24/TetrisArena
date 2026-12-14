@@ -345,45 +345,7 @@ export function PlayPage() {
       const replay = exportReplay(game);
       const token = useProfileStore.getState().authToken;
 
-      if (token && selectedMode !== 'zen') {
-        arenaApi
-          .submitVerifiedRun(
-            { replay, claimedScore: game.score, won },
-            token,
-          )
-          .then((res) => {
-            if (res.verified && res.user) {
-              hydrateFromServer(res.user);
-              setXpEarned(res.xpEarned ?? 0);
-              setVerifyStatus('verified');
-            } else {
-              const gained = recordSinglePlayerRun({
-                mode: selectedMode,
-                score: game.score,
-                lines: game.lines,
-                durationMs: game.getElapsedMs(),
-                pps: game.getPps(),
-                won,
-                piecesPlaced: game.piecesPlaced,
-              });
-              setXpEarned(gained);
-              setVerifyStatus('local');
-            }
-          })
-          .catch(() => {
-            const gained = recordSinglePlayerRun({
-              mode: selectedMode,
-              score: game.score,
-              lines: game.lines,
-              durationMs: game.getElapsedMs(),
-              pps: game.getPps(),
-              won,
-              piecesPlaced: game.piecesPlaced,
-            });
-            setXpEarned(gained);
-            setVerifyStatus('local');
-          });
-      } else {
+      const saveLocally = () => {
         const gained = recordSinglePlayerRun({
           mode: selectedMode,
           score: game.score,
@@ -395,6 +357,25 @@ export function PlayPage() {
         });
         setXpEarned(gained);
         setVerifyStatus('local');
+      };
+
+      if (token && selectedMode !== 'zen') {
+        arenaApi
+          .submitVerifiedRun({ replay, claimedScore: game.score, won }, token)
+          .then((res) => {
+            if (res.verified && res.user) {
+              hydrateFromServer(res.user);
+              setXpEarned(res.xpEarned ?? 0);
+              setVerifyStatus('verified');
+            } else {
+              saveLocally();
+            }
+          })
+          .catch(() => {
+            saveLocally();
+          });
+      } else {
+        saveLocally();
       }
 
       if (won) soundEngine.win();
