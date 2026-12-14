@@ -2,6 +2,7 @@ import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import { HomePage } from './pages/HomePage';
 import { PlayPage } from './pages/PlayPage';
 import { VersusPage } from './pages/VersusPage';
+import { ProfilePage } from './pages/ProfilePage';
 import { Navbar } from './components/Navbar';
 import { SettingsModal } from './components/SettingsModal';
 
@@ -33,10 +34,7 @@ export default function App() {
         <Route path="/" element={<HomePage />} />
         <Route path="/play" element={<PlayPage />} />
         <Route path="/versus" element={<VersusPage />} />
-        <Route
-          path="/profile"
-          element={<ComingNext title="Player Profile & XP" milestone="Phase 3" />}
-        />
+        <Route path="/profile" element={<ProfilePage />} />
         <Route
           path="/leaderboards"
           element={<ComingNext title="Global Leaderboards" milestone="Phase 4" />}
