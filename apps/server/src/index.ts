@@ -4,6 +4,7 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerProfileRoutes } from './routes/profile.js';
 import { registerRunRoutes } from './routes/runs.js';
 import { registerLeaderboardRoutes } from './routes/leaderboards.js';
+import { attachVersusSocket } from './realtime/versusSocket.js';
 
 const PORT = Number(process.env.PORT ?? 4000);
 const CORS_ORIGIN = process.env.CORS_ORIGIN ?? 'http://localhost:5173';
@@ -28,7 +29,8 @@ await registerLeaderboardRoutes(app);
 
 try {
   await app.listen({ port: PORT, host: '0.0.0.0' });
-  console.log(`\n🚀 TetrisArena Server live at http://localhost:${PORT}\n`);
+  attachVersusSocket(app.server, CORS_ORIGIN);
+  console.log(`\n🚀 TetrisArena Server + Socket.IO live at http://localhost:${PORT}\n`);
 } catch (err) {
   app.log.error(err);
   process.exit(1);
