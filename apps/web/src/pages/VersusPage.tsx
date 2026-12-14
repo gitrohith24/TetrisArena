@@ -57,9 +57,19 @@ interface RatingChangeInfo {
   xpEarned: number;
 }
 
+interface ChatMessageItem {
+  id: string;
+  userId: string;
+  username: string;
+  text?: string;
+  emote?: string;
+  sentAt: string;
+}
+
 const MAIN_CELL = 26;
 const OPP_CELL = 18;
 const TICK_MS = 1000 / 60;
+const QUICK_EMOTES = ['GLHF', 'GG', 'NICE!', 'BRB', 'REMATCH?'] as const;
 
 export function VersusPage() {
   const { username, glickoRating, glickoRd, tier } = useProfileSummary();
@@ -88,6 +98,9 @@ export function VersusPage() {
   const [queueSeconds, setQueueSeconds] = useState(0);
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const [chatMessages, setChatMessages] = useState<ChatMessageItem[]>([]);
+  const [chatInput, setChatInput] = useState('');
 
   const [matchSeed, setMatchSeed] = useState<number | null>(null);
   const [matchRound, setMatchRound] = useState(0);
@@ -119,7 +132,6 @@ export function VersusPage() {
   const oppCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const pressedKeysRef = useRef<Set<string>>(new Set());
 
-  // Queue elapsed timer
   useEffect(() => {
     if (!searchingQueue) {
       setQueueSeconds(0);
@@ -129,7 +141,6 @@ export function VersusPage() {
     return () => clearInterval(interval);
   }, [searchingQueue]);
 
-  // Connect Socket.IO
   useEffect(() => {
     const sock = io(API_BASE_URL, {
       auth: { token: authToken, username },
@@ -142,6 +153,10 @@ export function VersusPage() {
 
     sock.on('room:state', (nextRoom: RoomStateView) => {
       setRoomState(nextRoom);
+    });
+
+    sock.on('room:chat', (msg: ChatMessageItem) => {
+      setChatMessages((prev) => [...prev.slice(-29), msg]);
     });
 
     sock.on(
@@ -223,7 +238,6 @@ export function VersusPage() {
     };
   }, [authToken, username, userId, hydrateFromServer]);
 
-  // Active 1v1 simulation loop
   useEffect(() => {
     if (matchSeed === null || isSpectating) return;
     const myCanvas = myCanvasRef.current;
@@ -412,6 +426,7 @@ export function VersusPage() {
     socketRef.current.emit('room:create', (res: { ok: boolean; room?: RoomStateView }) => {
       if (res?.ok && res.room) {
         setIsSpectating(false);
+        setChatMessages([]);
         setRoomState(res.room);
       }
     });
@@ -440,6 +455,7 @@ export function VersusPage() {
             setNotice(res?.error ?? 'Could not join room.');
           } else if (res.room) {
             setIsSpectating(Boolean(res.spectator));
+            setChatMessages([]);
             setRoomState(res.room);
           }
         },
@@ -447,6 +463,11 @@ export function VersusPage() {
     },
     [roomCodeInput],
   );
+
+  const sendChat = (text?: string, emote?: string) => {
+    if (!socketRef.current?.connected || !roomState) return;
+    socketRef.current.emit('room:chat', { text, emote });
+  };
 
   const triggerRematch = useCallback(() => {
     socketRef.current?.emit('room:rematch');
@@ -459,6 +480,8 @@ export function VersusPage() {
     setOpponentInfo(null);
     setWinnerId(null);
     setMyRatingChange(null);
+    setChatMessages([]);
+    setChatInput('');
     setIsSpectating(false);
   }, []);
 
@@ -714,7 +737,7 @@ export function VersusPage() {
     );
   }
 
-  // VIEW 3: ROOM CODE WAITING LOBBY
+  // VIEW 3: ROOM CODE WAITING LOBBY WITH CHAT & EMOTES
   if (roomState) {
     return (
       <div className="flex min-h-screen flex-col bg-[#05060A] text-white">
@@ -739,8 +762,8 @@ export function VersusPage() {
           />
         </header>
 
-        <main className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-          <div className="w-full max-w-sm rounded border border-[#00F0FF]/30 bg-[#080B14] px-8 py-7 shadow-[0_0_28px_rgba(0,240,255,0.12)]">
+        <main className="flex flex-1 flex-col items-center justify-center px-6 py-8 text-center">
+          <div className="w-full max-w-sm rounded border border-[#00F0FF]/30 bg-[#080B14] px-7 py-6 shadow-[0_0_28px_rgba(0,240,255,0.12)]">
             <div className="font-display text-[11px] tracking-[0.25em] text-slate-400 uppercase">
               Room Code
             </div>
@@ -758,11 +781,11 @@ export function VersusPage() {
               )}
             </button>
 
-            <p className="font-mono-tech mt-4 text-xs text-slate-400">
+            <p className="font-mono-tech mt-3 text-xs text-slate-400">
               {copied ? 'Room code copied!' : 'Share this code with your opponent'}
             </p>
 
-            <div className="mt-5 space-y-2 border-t border-white/10 pt-4 text-left text-xs">
+            <div className="mt-4 space-y-2 border-t border-white/10 pt-4 text-left text-xs">
               {roomState.players.map((p) => (
                 <div
                   key={p.userId}
@@ -773,17 +796,78 @@ export function VersusPage() {
                 </div>
               ))}
               {roomState.players.length < 2 && (
-                <div className="font-mono-tech py-2 text-center text-[11px] text-slate-500">
+                <div className="font-mono-tech py-1.5 text-center text-[11px] text-slate-500">
                   Waiting for opponent to join...
                 </div>
               )}
+            </div>
+
+            {/* Live Lobby Chat & Quick Emotes */}
+            <div className="mt-4 border-t border-white/10 pt-4 text-left">
+              <div className="mb-2 flex flex-wrap gap-1.5">
+                {QUICK_EMOTES.map((em) => (
+                  <button
+                    key={em}
+                    type="button"
+                    onClick={() => sendChat(undefined, em)}
+                    className="font-display rounded border border-[#00F0FF]/30 bg-[#00F0FF]/10 px-2 py-0.5 text-[10px] font-bold tracking-wider text-[#00F0FF] uppercase transition hover:border-[#00F0FF] hover:bg-[#00F0FF]/20"
+                  >
+                    {em}
+                  </button>
+                ))}
+              </div>
+
+              <div className="max-h-28 space-y-1.5 overflow-y-auto rounded border border-white/5 bg-black/40 p-2.5 font-mono-tech text-[11px]">
+                {chatMessages.length === 0 ? (
+                  <div className="text-slate-600">Say GLHF or drop an emote...</div>
+                ) : (
+                  chatMessages.map((m) => (
+                    <div key={m.id} className="leading-snug">
+                      <span className="font-bold text-[#00F0FF]">{m.username}: </span>
+                      {m.emote ? (
+                        <span className="font-display rounded bg-[#FF006E]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#FF006E]">
+                          {m.emote}
+                        </span>
+                      ) : (
+                        <span className="text-slate-200">{m.text}</span>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const trimmed = chatInput.trim();
+                  if (!trimmed) return;
+                  sendChat(trimmed);
+                  setChatInput('');
+                }}
+                className="mt-2 flex gap-1.5"
+              >
+                <input
+                  type="text"
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  placeholder="Message room..."
+                  maxLength={120}
+                  className="font-mono-tech flex-1 rounded border border-white/15 bg-black/50 px-2.5 py-1.5 text-xs text-white placeholder:text-slate-600 focus:border-[#00F0FF]/60 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="font-display rounded border border-[#00F0FF]/40 bg-[#00F0FF]/15 px-3 py-1.5 text-[10px] font-bold tracking-[0.14em] text-[#00F0FF] uppercase hover:bg-[#00F0FF]/25"
+                >
+                  Send
+                </button>
+              </form>
             </div>
           </div>
 
           <button
             type="button"
             onClick={leaveRoom}
-            className="font-display mt-8 text-xs font-bold tracking-[0.25em] text-slate-400 uppercase hover:text-[#FF006E]"
+            className="font-display mt-6 text-xs font-bold tracking-[0.25em] text-slate-400 uppercase hover:text-[#FF006E]"
           >
             Leave
           </button>

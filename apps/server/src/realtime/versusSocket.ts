@@ -53,7 +53,6 @@ function makeRoomCode(): string {
   return code;
 }
 
-// Standard Glicko-2 single-match rating step
 function computeGlicko2Update(
   player: { rating: number; rd: number; vol: number },
   opponent: { rating: number; rd: number },
@@ -307,7 +306,6 @@ export function attachVersusSocket(
     });
   };
 
-  // Matchmaking pairing loop (every 1.5s)
   setInterval(() => {
     const now = Date.now();
 
@@ -492,7 +490,6 @@ export function attachVersusSocket(
           return;
         }
 
-        // Join as Spectator if 2 players are already competing
         if (room.players.size >= 2 && !room.players.has(userId)) {
           room.spectators.add(socket.id);
           socket.join(code);
@@ -530,6 +527,45 @@ export function attachVersusSocket(
         }
 
         cb?.({ ok: true, room: state });
+      },
+    );
+
+    socket.on(
+      'room:chat',
+      (
+        rawPayload: { text?: string; emote?: string },
+        cb?: (res: { ok: boolean }) => void,
+      ) => {
+        const room = findRoomByUser(userId);
+        if (!room) {
+          cb?.({ ok: false });
+          return;
+        }
+
+        const text =
+          typeof rawPayload?.text === 'string'
+            ? rawPayload.text.trim().slice(0, 120)
+            : '';
+        const emote =
+          typeof rawPayload?.emote === 'string'
+            ? rawPayload.emote.trim().slice(0, 24)
+            : '';
+
+        if (!text && !emote) {
+          cb?.({ ok: false });
+          return;
+        }
+
+        io.to(room.code).emit('room:chat', {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          userId,
+          username,
+          text: text || undefined,
+          emote: emote || undefined,
+          sentAt: new Date().toISOString(),
+        });
+
+        cb?.({ ok: true });
       },
     );
 
