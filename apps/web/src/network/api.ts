@@ -78,6 +78,19 @@ export interface StoredReplayRun {
   createdAt: string;
 }
 
+export interface LeaderboardEntry {
+  rank: number;
+  runId: string;
+  userId: string;
+  username: string;
+  mode: GameMode;
+  score: number;
+  lines: number;
+  durationMs: number;
+  pps: number;
+  createdAt: string;
+}
+
 async function request<T>(
   path: string,
   options: {
@@ -180,6 +193,13 @@ export const arenaApi = {
   getReplay(runId: string) {
     return request<{ run: StoredReplayRun }>(
       `/api/runs/${encodeURIComponent(runId)}`,
+      { method: 'GET' },
+    );
+  },
+
+  getLeaderboard(mode: GameMode, limit = 25) {
+    return request<{ mode: GameMode; entries: LeaderboardEntry[] }>(
+      `/api/leaderboards/${encodeURIComponent(mode)}?limit=${limit}`,
       { method: 'GET' },
     );
   },
