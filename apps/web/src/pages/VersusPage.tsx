@@ -6,7 +6,10 @@ import {
   Check,
   Copy,
   Edit3,
+  Eye,
+  Loader2,
   RotateCcw,
+  Swords,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -23,6 +26,7 @@ import { renderTetrisBoard } from '../canvas/renderBoard';
 import { MiniPieceCanvas } from '../components/MiniPieceCanvas';
 import { soundEngine } from '../audio/soundEngine';
 import { arenaApi, API_BASE_URL } from '../network/api';
+import type { ServerUserProfile } from '../network/api';
 import { useProfileStore, useProfileSummary } from '../stores/profileStore';
 import { useSettingsStore } from '../stores/settingsStore';
 
@@ -38,10 +42,19 @@ interface RoomPlayerView {
 
 interface RoomStateView {
   code: string;
+  mode: 'ranked' | 'casual' | 'private';
   hostUserId: string;
-  status: 'waiting' | 'countdown' | 'playing' | 'finished';
+  status: 'waiting' | 'playing' | 'finished';
   seed: number;
+  spectatorCount?: number;
   players: RoomPlayerView[];
+}
+
+interface RatingChangeInfo {
+  oldRating: number;
+  newRating: number;
+  delta: number;
+  xpEarned: number;
 }
 
 const MAIN_CELL = 26;
@@ -68,16 +81,23 @@ export function VersusPage() {
   const [draftName, setDraftName] = useState(username);
   const [roomCodeInput, setRoomCodeInput] = useState('');
   const [roomState, setRoomState] = useState<RoomStateView | null>(null);
+  const [isSpectating, setIsSpectating] = useState(false);
+  const [searchingQueue, setSearchingQueue] = useState<'ranked' | 'casual' | null>(
+    null,
+  );
+  const [queueSeconds, setQueueSeconds] = useState(0);
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
   const [matchSeed, setMatchSeed] = useState<number | null>(null);
+  const [matchRound, setMatchRound] = useState(0);
   const [opponentInfo, setOpponentInfo] = useState<{
     userId: string;
     username: string;
     rating: number;
   } | null>(null);
   const [winnerId, setWinnerId] = useState<string | null>(null);
+  const [myRatingChange, setMyRatingChange] = useState<RatingChangeInfo | null>(null);
 
   const [hud, setHud] = useState({
     score: 0,
@@ -99,7 +119,17 @@ export function VersusPage() {
   const oppCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const pressedKeysRef = useRef<Set<string>>(new Set());
 
-  // Connect Socket.IO to backend
+  // Queue elapsed timer
+  useEffect(() => {
+    if (!searchingQueue) {
+      setQueueSeconds(0);
+      return;
+    }
+    const interval = setInterval(() => setQueueSeconds((s) => s + 1), 1000);
+    return () => clearInterval(interval);
+  }, [searchingQueue]);
+
+  // Connect Socket.IO
   useEffect(() => {
     const sock = io(API_BASE_URL, {
       auth: { token: authToken, username },
@@ -118,11 +148,16 @@ export function VersusPage() {
       'match:start',
       (payload: {
         seed: number;
+        mode: 'ranked' | 'casual' | 'private';
         players: { userId: string; username: string; rating: number }[];
       }) => {
+        setSearchingQueue(null);
         oppBoardRef.current = createEmptyBoard();
         setWinnerId(null);
+        setMyRatingChange(null);
         setMatchSeed(payload.seed);
+        setMatchRound((r) => r + 1);
+
         const opp =
           payload.players.find((p) => p.userId !== userId) ??
           payload.players[1] ??
@@ -148,25 +183,39 @@ export function VersusPage() {
       soundEngine.garbage();
     });
 
-    sock.on('match:over', (payload: { winnerUserId: string | null }) => {
-      setWinnerId(payload.winnerUserId);
-      const game = gameRef.current;
-      const won = Boolean(userId && payload.winnerUserId === userId);
-      if (won) soundEngine.win();
-      else soundEngine.gameover();
+    sock.on(
+      'match:over',
+      (payload: {
+        winnerUserId: string | null;
+        ratingChanges?: Record<string, RatingChangeInfo>;
+        updatedProfiles?: Record<string, ServerUserProfile>;
+      }) => {
+        setWinnerId(payload.winnerUserId);
+        const game = gameRef.current;
+        const won = Boolean(userId && payload.winnerUserId === userId);
+        if (won) soundEngine.win();
+        else soundEngine.gameover();
 
-      if (game && authToken) {
-        void arenaApi
-          .submitVerifiedRun(
-            { replay: exportReplay(game), claimedScore: game.score, won },
-            authToken,
-          )
-          .then((res) => {
-            if (res.user) hydrateFromServer(res.user);
-          })
-          .catch(() => {});
-      }
-    });
+        if (userId && payload.ratingChanges?.[userId]) {
+          setMyRatingChange(payload.ratingChanges[userId]);
+        }
+        if (userId && payload.updatedProfiles?.[userId]) {
+          hydrateFromServer(payload.updatedProfiles[userId]);
+        }
+
+        if (game && authToken) {
+          void arenaApi
+            .submitVerifiedRun(
+              { replay: exportReplay(game), claimedScore: game.score, won },
+              authToken,
+            )
+            .then((res) => {
+              if (res.user) hydrateFromServer(res.user);
+            })
+            .catch(() => {});
+        }
+      },
+    );
 
     return () => {
       sock.disconnect();
@@ -174,9 +223,9 @@ export function VersusPage() {
     };
   }, [authToken, username, userId, hydrateFromServer]);
 
-  // Live 1v1 match loop once matchSeed is set
+  // Active 1v1 simulation loop
   useEffect(() => {
-    if (matchSeed === null) return;
+    if (matchSeed === null || isSpectating) return;
     const myCanvas = myCanvasRef.current;
     if (!myCanvas) return;
     const myCtx = myCanvas.getContext('2d');
@@ -327,16 +376,42 @@ export function VersusPage() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [matchSeed, handling, keybinds, glowIntensity, ghostOpacity, colorblindMode]);
+  }, [
+    matchSeed,
+    matchRound,
+    isSpectating,
+    handling,
+    keybinds,
+    glowIntensity,
+    ghostOpacity,
+    colorblindMode,
+  ]);
+
+  const joinMatchmaking = useCallback((mode: 'ranked' | 'casual') => {
+    setNotice(null);
+    if (!socketRef.current?.connected) {
+      setNotice('Realtime server is offline. Make sure pnpm dev:server is running.');
+      return;
+    }
+    socketRef.current.emit('queue:join', mode, () => {
+      setSearchingQueue(mode);
+    });
+  }, []);
+
+  const cancelMatchmaking = useCallback(() => {
+    socketRef.current?.emit('queue:leave');
+    setSearchingQueue(null);
+  }, []);
 
   const createPrivateRoom = useCallback(() => {
     setNotice(null);
     if (!socketRef.current?.connected) {
-      setNotice('Socket server is not connected. Make sure pnpm dev:server is running.');
+      setNotice('Realtime server is offline. Make sure pnpm dev:server is running.');
       return;
     }
     socketRef.current.emit('room:create', (res: { ok: boolean; room?: RoomStateView }) => {
       if (res?.ok && res.room) {
+        setIsSpectating(false);
         setRoomState(res.room);
       }
     });
@@ -349,16 +424,22 @@ export function VersusPage() {
       if (!code) return;
       setNotice(null);
       if (!socketRef.current?.connected) {
-        setNotice('Socket server is not connected. Make sure pnpm dev:server is running.');
+        setNotice('Realtime server is offline. Make sure pnpm dev:server is running.');
         return;
       }
       socketRef.current.emit(
         'room:join',
         code,
-        (res: { ok: boolean; error?: string; room?: RoomStateView }) => {
+        (res: {
+          ok: boolean;
+          error?: string;
+          room?: RoomStateView;
+          spectator?: boolean;
+        }) => {
           if (!res?.ok) {
             setNotice(res?.error ?? 'Could not join room.');
           } else if (res.room) {
+            setIsSpectating(Boolean(res.spectator));
             setRoomState(res.room);
           }
         },
@@ -367,12 +448,18 @@ export function VersusPage() {
     [roomCodeInput],
   );
 
+  const triggerRematch = useCallback(() => {
+    socketRef.current?.emit('room:rematch');
+  }, []);
+
   const leaveRoom = useCallback(() => {
     socketRef.current?.emit('room:leave');
     setRoomState(null);
     setMatchSeed(null);
     setOpponentInfo(null);
     setWinnerId(null);
+    setMyRatingChange(null);
+    setIsSpectating(false);
   }, []);
 
   const copyCode = async () => {
@@ -382,11 +469,61 @@ export function VersusPage() {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Clipboard restricted
+      // Clipboard blocked
     }
   };
 
-  // Active 1v1 Match View
+  // VIEW 1: SPECTATOR LIVE VIEW
+  if (isSpectating && roomState) {
+    return (
+      <div className="flex min-h-screen flex-col bg-[#05060A] text-white">
+        <header className="flex h-14 items-center justify-between border-b border-white/10 px-6">
+          <button
+            type="button"
+            onClick={leaveRoom}
+            className="font-display inline-flex items-center gap-2 text-xs tracking-[0.2em] text-slate-400 uppercase hover:text-[#00F0FF]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Leave
+          </button>
+          <span className="font-display inline-flex items-center gap-2 text-xs font-bold tracking-[0.22em] text-[#B026FF] uppercase">
+            <Eye className="h-4 w-4" /> Spectating Room {roomState.code}
+          </span>
+          <div className="w-16" />
+        </header>
+
+        <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col items-center justify-center gap-6 px-6 py-10 text-center">
+          <div className="grid w-full grid-cols-1 gap-4 sm:grid-cols-2">
+            {roomState.players.map((p) => (
+              <div
+                key={p.userId}
+                className="rounded-lg border border-white/15 bg-[#090B14] p-5 text-left"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-display text-base font-bold text-[#00F0FF]">
+                    {p.username}
+                  </span>
+                  <span className="font-mono-tech text-xs text-slate-400">
+                    {p.rating} SR
+                  </span>
+                </div>
+                <div className="font-mono-tech mt-3 flex gap-6 text-xs text-slate-300">
+                  <span>SCORE: {p.score.toLocaleString()}</span>
+                  <span>LINES: {p.lines}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="font-mono-tech text-xs text-slate-500">
+            Status: {roomState.status.toUpperCase()} · Live match telemetry updates
+            automatically.
+          </p>
+        </main>
+      </div>
+    );
+  }
+
+  // VIEW 2: ACTIVE 1V1 MATCH
   if (matchSeed !== null) {
     const iWon = Boolean(winnerId && userId && winnerId === userId);
     const matchEnded = winnerId !== null;
@@ -403,7 +540,11 @@ export function VersusPage() {
             Leave
           </button>
           <span className="font-display text-xs font-bold tracking-[0.25em] text-[#00F0FF] uppercase">
-            Room {roomState?.code} · Live 1v1
+            {roomState?.mode === 'ranked'
+              ? 'Ranked 1v1'
+              : roomState?.mode === 'casual'
+                ? 'Casual 1v1'
+                : `Room ${roomState?.code}`}
           </span>
           <button
             type="button"
@@ -460,7 +601,7 @@ export function VersusPage() {
                 />
 
                 {matchEnded && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-[#06070B]/90 p-6 text-center backdrop-blur-sm">
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-3.5 bg-[#06070B]/92 p-5 text-center backdrop-blur-sm">
                     <h2
                       className={`font-display text-3xl font-black uppercase ${
                         iWon ? 'neon-cyan-text' : 'neon-pink-text'
@@ -468,13 +609,52 @@ export function VersusPage() {
                     >
                       {iWon ? 'Victory!' : 'Defeat'}
                     </h2>
-                    <button
-                      type="button"
-                      onClick={leaveRoom}
-                      className="neon-cyan-btn font-display inline-flex items-center gap-1.5 rounded px-5 py-2.5 text-xs font-bold tracking-[0.16em] uppercase"
-                    >
-                      <RotateCcw className="h-3.5 w-3.5" /> Back to Lobby
-                    </button>
+
+                    {myRatingChange && (
+                      <div className="w-full rounded border border-white/15 bg-white/[0.04] px-3 py-2.5 font-mono-tech text-xs">
+                        {myRatingChange.delta !== 0 && (
+                          <div className="flex items-center justify-between">
+                            <span className="text-slate-400">GLICKO-2</span>
+                            <span
+                              className={`font-bold ${
+                                myRatingChange.delta > 0
+                                  ? 'text-[#00FF88]'
+                                  : 'text-[#FF2A4B]'
+                              }`}
+                            >
+                              {myRatingChange.newRating} (
+                              {myRatingChange.delta > 0
+                                ? `+${myRatingChange.delta}`
+                                : myRatingChange.delta}
+                              )
+                            </span>
+                          </div>
+                        )}
+                        <div className="mt-1 flex items-center justify-between">
+                          <span className="text-slate-400">XP GAINED</span>
+                          <span className="font-bold text-[#00F0FF]">
+                            +{myRatingChange.xpEarned} XP
+                          </span>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex w-full flex-col gap-2">
+                      <button
+                        type="button"
+                        onClick={triggerRematch}
+                        className="neon-cyan-btn font-display inline-flex w-full items-center justify-center gap-1.5 rounded py-2.5 text-xs font-bold tracking-[0.16em] uppercase"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" /> Rematch
+                      </button>
+                      <button
+                        type="button"
+                        onClick={leaveRoom}
+                        className="font-display w-full rounded border border-white/20 py-2 text-xs tracking-[0.16em] text-slate-300 uppercase hover:border-[#00F0FF]"
+                      >
+                        Back to Lobby
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -505,7 +685,6 @@ export function VersusPage() {
             </aside>
           </div>
 
-          {/* Opponent Board */}
           <section className="flex flex-col items-center rounded border border-[#FF2A4B]/30 bg-[#090B12]/90 p-4">
             <div className="mb-2 flex w-full items-center justify-between text-xs">
               <span className="font-display font-bold text-[#FF2A4B]">
@@ -535,7 +714,7 @@ export function VersusPage() {
     );
   }
 
-  // Room Code Waiting Lobby
+  // VIEW 3: ROOM CODE WAITING LOBBY
   if (roomState) {
     return (
       <div className="flex min-h-screen flex-col bg-[#05060A] text-white">
@@ -613,7 +792,7 @@ export function VersusPage() {
     );
   }
 
-  // Versus Hub
+  // VIEW 4: VERSUS HUB + MATCHMAKING QUEUE OVERLAY
   return (
     <div className="flex min-h-screen flex-col bg-[#05060A] text-white">
       <header className="flex h-14 items-center justify-between border-b border-white/10 px-6">
@@ -692,69 +871,100 @@ export function VersusPage() {
           Challenge players worldwide in real-time Tetris battles.
         </p>
 
-        <div className="mt-10 grid w-full grid-cols-1 gap-4 md:grid-cols-3">
-          <button
-            type="button"
-            onClick={createPrivateRoom}
-            className="flex flex-col rounded border border-white/10 bg-[#0A0C16] p-6 text-left transition hover:-translate-y-0.5 hover:border-[#00F0FF]/50"
-          >
-            <h2 className="font-display text-base font-bold text-[#00F0FF]">Ranked</h2>
-            <p className="font-mono-tech mt-3 text-xs leading-relaxed text-slate-400">
-              Create or join a live lobby to test your rating in real-time versus.
-            </p>
-          </button>
-
-          <button
-            type="button"
-            onClick={createPrivateRoom}
-            className="flex flex-col rounded border border-white/10 bg-[#0A0C16] p-6 text-left transition hover:-translate-y-0.5 hover:border-[#00FF88]/50"
-          >
-            <h2 className="font-display text-base font-bold text-[#00FF88]">Casual</h2>
-            <p className="font-mono-tech mt-3 text-xs leading-relaxed text-slate-400">
-              Quick unranked room battles with live board sync and garbage attacks.
-            </p>
-          </button>
-
-          <button
-            type="button"
-            onClick={createPrivateRoom}
-            className="flex flex-col rounded border border-white/10 bg-[#0A0C16] p-6 text-left transition hover:-translate-y-0.5 hover:border-[#B026FF]/50"
-          >
-            <h2 className="font-display text-base font-bold text-[#B026FF]">
-              Private Lobby
+        {searchingQueue ? (
+          <div className="mt-10 flex w-full max-w-md flex-col items-center rounded-lg border border-[#00F0FF]/40 bg-[#090B14] p-8 text-center shadow-[0_0_32px_rgba(0,240,255,0.16)]">
+            <Loader2 className="h-9 w-9 animate-spin text-[#00F0FF]" />
+            <h2 className="font-display mt-4 text-lg font-bold tracking-[0.18em] text-white uppercase">
+              Searching {searchingQueue} Match...
             </h2>
-            <p className="font-mono-tech mt-3 text-xs leading-relaxed text-slate-400">
-              Create a room and share the code with a friend.
+            <p className="font-mono-tech mt-2 text-xs text-slate-400">
+              {searchingQueue === 'ranked'
+                ? `Matching near ${glickoRating} SR (±${150 + queueSeconds * 35})`
+                : 'Finding next available opponent'}{' '}
+              · {queueSeconds}s
             </p>
-          </button>
-        </div>
-
-        <div className="mt-5 flex w-full flex-col gap-3 sm:flex-row">
-          <button
-            type="button"
-            onClick={createPrivateRoom}
-            className="font-display flex-1 rounded border border-[#00F0FF]/45 bg-[#00F0FF]/[0.04] px-5 py-3 text-xs font-bold tracking-[0.18em] text-[#00F0FF] uppercase transition hover:bg-[#00F0FF]/15"
-          >
-            + Create Private Room
-          </button>
-
-          <form onSubmit={joinPrivateRoom} className="flex flex-1 gap-2">
-            <input
-              type="text"
-              value={roomCodeInput}
-              onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-              placeholder="ROOM CODE"
-              maxLength={6}
-              className="font-display flex-1 rounded border border-white/15 bg-[#090B14] px-4 py-3 text-xs tracking-[0.22em] text-white uppercase placeholder:text-slate-600 focus:border-[#00F0FF]/60 focus:outline-none"
-            />
             <button
-              type="submit"
-              className="font-display rounded border border-[#00F0FF]/45 bg-[#00F0FF]/15 px-6 py-3 text-xs font-bold tracking-[0.18em] text-[#00F0FF] uppercase transition hover:bg-[#00F0FF]/25"
+              type="button"
+              onClick={cancelMatchmaking}
+              className="font-display mt-6 rounded border border-white/20 px-6 py-2 text-xs font-bold tracking-[0.18em] text-slate-300 uppercase transition hover:border-[#FF006E] hover:text-[#FF006E]"
             >
-              Join
+              Cancel Queue
             </button>
-          </form>
-        </div>
+          </div>
+        ) : (
+          <>
+            <div className="mt-10 grid w-full grid-cols-1 gap-4 md:grid-cols-3">
+              <button
+                type="button"
+                onClick={() => joinMatchmaking('ranked')}
+                className="flex flex-col rounded border border-white/10 bg-[#0A0C16] p-6 text-left transition hover:-translate-y-0.5 hover:border-[#00F0FF]/50"
+              >
+                <div className="flex items-center justify-between">
+                  <h2 className="font-display text-base font-bold text-[#00F0FF]">
+                    Ranked
+                  </h2>
+                  <Swords className="h-4 w-4 text-[#00F0FF]" />
+                </div>
+                <p className="font-mono-tech mt-3 text-xs leading-relaxed text-slate-400">
+                  Compete for rating. Glicko-2 matchmaking finds your closest rival.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => joinMatchmaking('casual')}
+                className="flex flex-col rounded border border-white/10 bg-[#0A0C16] p-6 text-left transition hover:-translate-y-0.5 hover:border-[#00FF88]/50"
+              >
+                <h2 className="font-display text-base font-bold text-[#00FF88]">
+                  Casual
+                </h2>
+                <p className="font-mono-tech mt-3 text-xs leading-relaxed text-slate-400">
+                  Play for fun with no rating on the line. Quick FIFO matchmaking.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={createPrivateRoom}
+                className="flex flex-col rounded border border-white/10 bg-[#0A0C16] p-6 text-left transition hover:-translate-y-0.5 hover:border-[#B026FF]/50"
+              >
+                <h2 className="font-display text-base font-bold text-[#B026FF]">
+                  Private Lobby
+                </h2>
+                <p className="font-mono-tech mt-3 text-xs leading-relaxed text-slate-400">
+                  Create a room and share the code with a friend (or spectate live).
+                </p>
+              </button>
+            </div>
+
+            <div className="mt-5 flex w-full flex-col gap-3 sm:flex-row">
+              <button
+                type="button"
+                onClick={createPrivateRoom}
+                className="font-display flex-1 rounded border border-[#00F0FF]/45 bg-[#00F0FF]/[0.04] px-5 py-3 text-xs font-bold tracking-[0.18em] text-[#00F0FF] uppercase transition hover:bg-[#00F0FF]/15"
+              >
+                + Create Private Room
+              </button>
+
+              <form onSubmit={joinPrivateRoom} className="flex flex-1 gap-2">
+                <input
+                  type="text"
+                  value={roomCodeInput}
+                  onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
+                  placeholder="ROOM CODE"
+                  maxLength={6}
+                  className="font-display flex-1 rounded border border-white/15 bg-[#090B14] px-4 py-3 text-xs tracking-[0.22em] text-white uppercase placeholder:text-slate-600 focus:border-[#00F0FF]/60 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="font-display rounded border border-[#00F0FF]/45 bg-[#00F0FF]/15 px-6 py-3 text-xs font-bold tracking-[0.18em] text-[#00F0FF] uppercase transition hover:bg-[#00F0FF]/25"
+                >
+                  Join
+                </button>
+              </form>
+            </div>
+          </>
+        )}
 
         {notice && (
           <div className="mt-5 w-full rounded border border-[#FF2A4B]/40 bg-[#FF2A4B]/10 px-4 py-3 font-mono-tech text-xs text-[#FF2A4B]">
