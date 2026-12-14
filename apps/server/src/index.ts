@@ -1,0 +1,31 @@
+import Fastify from 'fastify';
+import cors from '@fastify/cors';
+import { registerAuthRoutes } from './routes/auth.js';
+import { registerProfileRoutes } from './routes/profile.js';
+
+const PORT = Number(process.env.PORT ?? 4000);
+const CORS_ORIGIN = process.env.CORS_ORIGIN ?? 'http://localhost:5173';
+
+const app = Fastify({ logger: true });
+
+await app.register(cors, {
+  origin: CORS_ORIGIN === '*' ? true : [CORS_ORIGIN, 'http://localhost:5173'],
+  credentials: true,
+});
+
+app.get('/api/health', async () => ({
+  status: 'ok',
+  service: 'tetris-arena-server',
+  timestamp: new Date().toISOString(),
+}));
+
+await registerAuthRoutes(app);
+await registerProfileRoutes(app);
+
+try {
+  await app.listen({ port: PORT, host: '0.0.0.0' });
+  console.log(`\n🚀 TetrisArena Server live at http://localhost:${PORT}\n`);
+} catch (err) {
+  app.log.error(err);
+  process.exit(1);
+}
