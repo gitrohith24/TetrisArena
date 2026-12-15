@@ -1,8 +1,10 @@
 <div align="center">
 
-<img src="apps/web/public/icon.svg" alt="TetrisArena Logo" width="96" height="96" />
+<a href="https://tetrisarena.vercel.app">
+  <img src="docs/logo-banner.png" alt="TetrisArena" width="480" />
+</a>
 
-# TETRIS ARENA
+<br />
 
 **Stack fast. Send garbage. Climb the ladder.**  
 *Competitive 60fps browser Tetris with real-time Socket.IO 1v1, Glicko-2 matchmaking, server-verified replays, and automated tournament brackets.*
@@ -76,13 +78,14 @@ TetrisArena is organized as a `pnpm` monorepo so the exact same deterministic ga
 ```text
 TetrisArena/
 ├── packages/
-│   └── engine/        # Pure TypeScript SRS rules, 7-bag RNG, AI bot, replay verifier & Vitest tests
+│   └── engine/          # Pure TypeScript SRS rules, 7-bag RNG, AI bot, replay verifier & Vitest tests
 ├── apps/
-│   ├── server/        # Fastify REST API, Socket.IO realtime rooms, Glicko-2 ratings & tournament engine
-│   └── web/           # React + Vite + Tailwind CSS + HTML5 Canvas renderer + Web Audio synth + PWA
+│   ├── server/          # Fastify REST API, Socket.IO realtime rooms, Glicko-2 ratings & tournament engine
+│   └── web/             # React + Vite + Tailwind CSS + HTML5 Canvas renderer + Web Audio synth + PWA
 ├── docs/
-│   └── preview.png    # Landing page showcase capture
-└── render.yaml        # Render Blueprint deployment spec
+│   ├── logo-banner.png  # Wordmark header banner
+│   └── preview.png      # Landing page showcase capture
+└── render.yaml          # Render Blueprint deployment spec
 ```
 
 | Layer | Technologies |
@@ -131,6 +134,10 @@ Copy `.env.example` inside each app for custom environments:
 ---
 
 <div align="center">
+
+### Enjoying TetrisArena?
+
+If you found this project interesting or useful, consider giving it a **⭐ Star** on GitHub—it helps more players and developers discover it!
 
 Built by **[Rohith](https://github.com/gitrohith24)** · Play live at **[tetrisarena.vercel.app](https://tetrisarena.vercel.app)**
 
