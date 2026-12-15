@@ -1,56 +1,137 @@
-# TetrisArena
+<div align="center">
 
-Competitive 60fps browser Tetris built as a TypeScript `pnpm` monorepo featuring a deterministic SRS game engine, real-time Socket.IO multiplayer with Glicko-2 matchmaking, server-verified leaderboards, watchable replays, and automated single-elimination tournament brackets.
+<img src="apps/web/public/icon.svg" alt="TetrisArena Logo" width="96" height="96" />
 
-## Features
+# TETRIS ARENA
 
-- **Deterministic Core Engine (`@tetris-arena/engine`)**: 10×40 playfield, 7-bag RNG, SRS wall kicks, T-Spin detection, customizable DAS/ARR/DCD handling, garbage queues, AI bot, and compact input-stream replay serialization.
-- **6 Single-Player Modes**: Classic Marathon, 40-Line Sprint, 2-Minute Ultra, Zen (with Undo), Cheese Dig Race, and 5-tier AI Versus.
-- **Real-Time Multiplayer (`Socket.IO`)**: Ranked Glicko-2 matchmaking, Casual quick match, Private Rooms with 6-character codes, garbage attack sync, 15-second reconnect grace window, Spectator Mode, instant rematches, and live room chat + quick emotes.
-- **Anti-Cheat & Watchable Replays**: Server-side deterministic replay re-simulation verifies scores before posting to global mode leaderboards, with a frame-accurate `/replays/:runId` viewer (`0.5x`–`4x` speeds + timeline scrubber).
-- **Progression & Social**: Guest-to-account authentication, XP & leveling, rank tiers, daily missions, pinnable achievements, Friends directory, and 4-player / 8-player automated tournament brackets.
-- **PWA Ready**: Offline-capable single-player via service worker and installable web app manifest.
+**Stack fast. Send garbage. Climb the ladder.**  
+*Competitive 60fps browser Tetris with real-time Socket.IO 1v1, Glicko-2 matchmaking, server-verified replays, and automated tournament brackets.*
 
-## Monorepo Structure
+<p>
+  <a href="https://tetrisarena.vercel.app">
+    <img src="https://img.shields.io/badge/PLAY_LIVE-tetrisarena.vercel.app-00F0FF?style=for-the-badge&logo=vercel&logoColor=06070B" alt="Play Live" />
+  </a>
+  <a href="https://tetris-arena-server.onrender.com/api/health">
+    <img src="https://img.shields.io/badge/API_SERVER-LIVE_ON_RENDER-00FF88?style=for-the-badge&logo=render&logoColor=06070B" alt="Server Status" />
+  </a>
+</p>
+
+<p>
+  <img src="https://img.shields.io/badge/TypeScript-5.7-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=06070B" alt="React" />
+  <img src="https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white" alt="Vite" />
+  <img src="https://img.shields.io/badge/Fastify-5-FFFFFF?style=flat-square&logo=fastify&logoColor=06070B" alt="Fastify" />
+  <img src="https://img.shields.io/badge/Socket.IO-4.8-010101?style=flat-square&logo=socketdotio&logoColor=white" alt="Socket.IO" />
+  <img src="https://img.shields.io/badge/PWA-Offline_Ready-FF006E?style=flat-square" alt="PWA Ready" />
+</p>
+
+<br />
+
+<a href="https://tetrisarena.vercel.app">
+  <img src="docs/preview.png" alt="TetrisArena Starting Page" width="100%" />
+</a>
+
+<br />
+
+**[Play Now](https://tetrisarena.vercel.app)** &nbsp;•&nbsp;
+**[Live Versus Lobby](https://tetrisarena.vercel.app/versus)** &nbsp;•&nbsp;
+**[Global Leaderboards](https://tetrisarena.vercel.app/leaderboards)** &nbsp;•&nbsp;
+**[Tournaments](https://tetrisarena.vercel.app/tournaments)**
+
+</div>
+
+---
+
+## Highlights
+
+| Pillar | What's Built |
+| :--- | :--- |
+| **Deterministic Engine** | Pure TypeScript 10×40 playfield, 7-bag RNG, full SRS wall kicks, T-Spin detection, customizable DAS / ARR / DCD handling, and Vitest unit coverage |
+| **6 Solo Modes** | **Classic Marathon**, **40-Line Sprint**, **2-Minute Ultra**, **Zen** (with undo), **Cheese Dig Race**, and **5-Tier AI Versus** |
+| **Real-Time 1v1 Multiplayer** | Socket.IO **Ranked (Glicko-2)** & **Casual** matchmaking, 6-character **Private Rooms**, garbage attack sync, **Spectator Mode**, 15s reconnect grace, instant rematches, and live room chat + quick emotes |
+| **Anti-Cheat & Replays** | Every leaderboard submission is re-simulated on the server from its deterministic input stream before ranking, with a frame-accurate `/replays/:runId` player (`0.5x`–`4x` + timeline scrubber) |
+| **Progression & Social** | Instant guest sessions with 1-click account upgrade, XP & leveling, rank tiers, daily missions, pinnable achievements, **Friends Directory**, and **4P / 8P Automated Single-Elimination Cups** |
+| **Installable PWA** | Service worker caching for offline single-player play and standalone app install on desktop and mobile |
+
+---
+
+## Controls
+
+| Action | Default Keys |
+| :--- | :--- |
+| **Move Left / Right** | `←` / `→` |
+| **Soft Drop / Hard Drop** | `↓` / `Space` |
+| **Rotate CW / CCW / 180°** | `↑` or `X` / `Z` / `A` |
+| **Hold Piece** | `C` or `Shift` |
+| **Pause / Restart** | `Esc` / `R` |
+
+> All keybinds, DAS/ARR/SDF handling, ghost piece opacity, neon glow intensity, colorblind symbols, and Web Audio synth volume can be customized in the in-game **Settings** modal. Mobile touch controls activate automatically on touch devices.
+
+---
+
+## Architecture & Tech Stack
+
+TetrisArena is organized as a `pnpm` monorepo so the exact same deterministic game rules run both at 60fps in the browser and headless on the server for anti-cheat verification.
 
 ```text
 TetrisArena/
-├── packages/engine/   # Pure TypeScript Tetris rules, bot AI, replay verifier & Vitest tests
-├── apps/server/       # Fastify REST API + Socket.IO realtime server & Glicko-2 rating engine
-├── apps/web/          # React + TypeScript + Vite + Tailwind CSS + HTML5 Canvas frontend
-└── render.yaml        # Render deployment blueprint for the backend server
+├── packages/
+│   └── engine/        # Pure TypeScript SRS rules, 7-bag RNG, AI bot, replay verifier & Vitest tests
+├── apps/
+│   ├── server/        # Fastify REST API, Socket.IO realtime rooms, Glicko-2 ratings & tournament engine
+│   └── web/           # React + Vite + Tailwind CSS + HTML5 Canvas renderer + Web Audio synth + PWA
+├── docs/
+│   └── preview.png    # Landing page showcase capture
+└── render.yaml        # Render Blueprint deployment spec
 ```
+
+| Layer | Technologies |
+| :--- | :--- |
+| **Frontend** | React, TypeScript, Vite, Tailwind CSS, HTML5 Canvas, Zustand, Web Audio API |
+| **Backend** | Node.js 20, Fastify, Socket.IO, Glicko-2 Rating System, JWT Auth |
+| **Engine & Testing** | Shared TypeScript Workspace (`@tetris-arena/engine`), Vitest |
+| **Hosting** | Vercel (Frontend) & Render Blueprint (Backend) |
+
+---
 
 ## Local Development
 
-**Prerequisites:** Node.js 20+ and `pnpm`
+**Prerequisites:** Node.js `20+` and `pnpm`
 
 ```bash
-# Install dependencies
+# 1. Clone the repository
+git clone [https://github.com/gitrohith24/TetrisArena.git](https://github.com/gitrohith24/TetrisArena.git)
+cd TetrisArena
+
+# 2. Install workspace dependencies
 pnpm install
 
-# Run engine unit tests
+# 3. Run engine unit tests
 pnpm test
 
-# Start backend (http://localhost:4000) and frontend (http://localhost:5173)
+# 4. Launch backend (localhost:4000) and frontend (localhost:5173) together
 pnpm dev
 ```
 
-Or run them in separate terminals:
+<details>
+<summary><strong>Environment Variables & Production Deployment</strong></summary>
 
-```bash
-pnpm dev:server
-pnpm dev:web
-```
+Copy `.env.example` inside each app for custom environments:
 
-## Environment Variables
+- **Backend (`apps/server/.env`)**: `PORT`, `CORS_ORIGIN`, `JWT_SECRET`
+- **Frontend (`apps/web/.env`)**: `VITE_API_URL`
 
-Copy `.env.example` in each app when deploying:
+**Deploying your own instance:**
+1. **Backend (Render):** Create a new **Blueprint** pointing to this repo (`render.yaml` configures the build and health check automatically).
+2. **Frontend (Vercel):** Import this repo with Root Directory set to `apps/web`, Framework Preset `Vite`, and `VITE_API_URL` pointing to your Render URL.
+3. Update `CORS_ORIGIN` in `render.yaml` to match your live Vercel URL and push.
 
-- **Server (`apps/server/.env`)**: `PORT`, `CORS_ORIGIN`, `JWT_SECRET`
-- **Web (`apps/web/.env`)**: `VITE_API_URL`
+</details>
 
-## Deployment
+---
 
-- **Backend (Render)**: Connect this repo via Blueprint using `render.yaml`, then set `CORS_ORIGIN` to your live frontend URL.
-- **Frontend (Vercel)**: Import this repo with Root Directory `apps/web`, Framework Preset `Vite`, and environment variable `VITE_API_URL` pointing to your Render backend URL.
+<div align="center">
+
+Built by **[Rohith](https://github.com/gitrohith24)** · Play live at **[tetrisarena.vercel.app](https://tetrisarena.vercel.app)**
+
+</div>
