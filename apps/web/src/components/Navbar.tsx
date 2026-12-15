@@ -29,12 +29,15 @@ export function Navbar() {
           <TetrisArenaLogo height={26} />
         </Link>
 
-        <nav className="hidden items-center gap-8 md:flex">
+        <nav className="hidden items-center gap-7 md:flex">
           <Link to="/play" className={navLinkClass('/play')}>
             Play
           </Link>
           <Link to="/versus" className={navLinkClass('/versus')}>
             Versus
+          </Link>
+          <Link to="/tournaments" className={navLinkClass('/tournaments')}>
+            Tournaments
           </Link>
           <Link to="/leaderboards" className={navLinkClass('/leaderboards')}>
             Leaderboards

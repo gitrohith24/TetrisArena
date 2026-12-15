@@ -91,6 +91,47 @@ export interface LeaderboardEntry {
   createdAt: string;
 }
 
+export interface FriendSummary {
+  id: string;
+  username: string;
+  glickoRating: number;
+  tier: { name: string; color: string; minRating: number };
+  wins: number;
+  losses: number;
+  gamesPlayed: number;
+}
+
+export interface TournamentParticipant {
+  userId: string;
+  username: string;
+  rating: number;
+  isBot?: boolean;
+}
+
+export interface TournamentMatch {
+  id: string;
+  roundIndex: number;
+  matchIndex: number;
+  playerA: TournamentParticipant | null;
+  playerB: TournamentParticipant | null;
+  winnerId: string | null;
+  scoreA: number | null;
+  scoreB: number | null;
+  status: 'pending' | 'ready' | 'completed';
+}
+
+export interface TournamentData {
+  id: string;
+  name: string;
+  format: '4-player' | '8-player';
+  status: 'open' | 'active' | 'completed';
+  createdBy: string;
+  createdAt: string;
+  participants: TournamentParticipant[];
+  rounds: TournamentMatch[][];
+  champion: TournamentParticipant | null;
+}
+
 async function request<T>(
   path: string,
   options: {
@@ -201,6 +242,72 @@ export const arenaApi = {
     return request<{ mode: GameMode; entries: LeaderboardEntry[] }>(
       `/api/leaderboards/${encodeURIComponent(mode)}?limit=${limit}`,
       { method: 'GET' },
+    );
+  },
+
+  getFriends(token: string) {
+    return request<{ friends: FriendSummary[]; directory: FriendSummary[] }>(
+      '/api/friends',
+      { method: 'GET', token },
+    );
+  },
+
+  addFriend(username: string, token: string) {
+    return request<{ ok: boolean; added: FriendSummary }>('/api/friends/add', {
+      method: 'POST',
+      token,
+      body: { username },
+    });
+  },
+
+  removeFriend(friendId: string, token: string) {
+    return request<{ ok: boolean }>('/api/friends/remove', {
+      method: 'POST',
+      token,
+      body: { friendId },
+    });
+  },
+
+  getTournaments() {
+    return request<{ tournaments: TournamentData[] }>('/api/tournaments', {
+      method: 'GET',
+    });
+  },
+
+  createTournament(
+    body: { name: string; format: '4-player' | '8-player' },
+    token: string,
+  ) {
+    return request<{ tournament: TournamentData }>('/api/tournaments', {
+      method: 'POST',
+      token,
+      body,
+    });
+  },
+
+  joinTournament(id: string, token: string) {
+    return request<{ tournament: TournamentData }>(
+      `/api/tournaments/${encodeURIComponent(id)}/join`,
+      { method: 'POST', token },
+    );
+  },
+
+  startTournament(id: string, token: string) {
+    return request<{ tournament: TournamentData }>(
+      `/api/tournaments/${encodeURIComponent(id)}/start`,
+      { method: 'POST', token },
+    );
+  },
+
+  reportTournamentMatch(
+    tournamentId: string,
+    matchId: string,
+    body: { winnerId?: string; scoreA?: number; scoreB?: number },
+    token: string,
+  ) {
+    return request<{ tournament: TournamentData; user?: ServerUserProfile }>(
+      `/api/tournaments/${encodeURIComponent(tournamentId)}/matches/${encodeURIComponent(matchId)}/report`,
+      { method: 'POST', token, body },
     );
   },
 };

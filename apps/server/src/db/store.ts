@@ -50,6 +50,7 @@ export interface StoredUser {
   dailyMissions: ServerDailyMission[];
   unlockedAchievements: string[];
   pinnedAchievements: string[];
+  friends: string[];
   history: ServerHistoryItem[];
   settingsJson: Record<string, unknown> | null;
   createdAt: string;
@@ -68,9 +69,41 @@ export interface StoredVerifiedRun {
   createdAt: string;
 }
 
+export interface TournamentParticipant {
+  userId: string;
+  username: string;
+  rating: number;
+  isBot?: boolean;
+}
+
+export interface TournamentMatch {
+  id: string;
+  roundIndex: number;
+  matchIndex: number;
+  playerA: TournamentParticipant | null;
+  playerB: TournamentParticipant | null;
+  winnerId: string | null;
+  scoreA: number | null;
+  scoreB: number | null;
+  status: 'pending' | 'ready' | 'completed';
+}
+
+export interface StoredTournament {
+  id: string;
+  name: string;
+  format: '4-player' | '8-player';
+  status: 'open' | 'active' | 'completed';
+  createdBy: string;
+  createdAt: string;
+  participants: TournamentParticipant[];
+  rounds: TournamentMatch[][];
+  champion: TournamentParticipant | null;
+}
+
 interface DatabaseFile {
   users: StoredUser[];
   runs: StoredVerifiedRun[];
+  tournaments: StoredTournament[];
 }
 
 export interface PublicUserProfile {
@@ -200,15 +233,22 @@ class ArenaDatabase {
       if (existsSync(DB_PATH)) {
         const raw = readFileSync(DB_PATH, 'utf8');
         const parsed = JSON.parse(raw) as Partial<DatabaseFile>;
+        const users = Array.isArray(parsed.users)
+          ? parsed.users.map((u) => ({
+              ...u,
+              friends: Array.isArray(u.friends) ? u.friends : [],
+            }))
+          : [];
         return {
-          users: Array.isArray(parsed.users) ? parsed.users : [],
+          users,
           runs: Array.isArray(parsed.runs) ? parsed.runs : [],
+          tournaments: Array.isArray(parsed.tournaments) ? parsed.tournaments : [],
         };
       }
     } catch {
       // Start fresh if file is unreadable
     }
-    return { users: [], runs: [] };
+    return { users: [], runs: [], tournaments: [] };
   }
 
   save(): void {
@@ -223,6 +263,13 @@ class ArenaDatabase {
 
   findUserById(id: string): StoredUser | undefined {
     const user = this.data.users.find((u) => u.id === id);
+    if (user) this.ensureMissionsFresh(user);
+    return user;
+  }
+
+  findUserByUsername(username: string): StoredUser | undefined {
+    const lower = username.trim().toLowerCase();
+    const user = this.data.users.find((u) => u.username.toLowerCase() === lower);
     if (user) this.ensureMissionsFresh(user);
     return user;
   }
@@ -281,6 +328,7 @@ class ArenaDatabase {
       dailyMissions: createDefaultDailyMissions(),
       unlockedAchievements: [],
       pinnedAchievements: [],
+      friends: [],
       history: [],
       settingsJson: null,
       createdAt: new Date().toISOString(),
@@ -316,6 +364,20 @@ class ArenaDatabase {
 
   getUsers(): StoredUser[] {
     return this.data.users;
+  }
+
+  getTournaments(): StoredTournament[] {
+    return this.data.tournaments;
+  }
+
+  findTournamentById(id: string): StoredTournament | undefined {
+    return this.data.tournaments.find((t) => t.id === id);
+  }
+
+  addTournament(tournament: StoredTournament): void {
+    this.data.tournaments.unshift(tournament);
+    this.data.tournaments = this.data.tournaments.slice(0, 25);
+    this.save();
   }
 }
 

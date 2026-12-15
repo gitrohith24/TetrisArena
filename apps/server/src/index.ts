@@ -4,6 +4,7 @@ import { registerAuthRoutes } from './routes/auth.js';
 import { registerProfileRoutes } from './routes/profile.js';
 import { registerRunRoutes } from './routes/runs.js';
 import { registerLeaderboardRoutes } from './routes/leaderboards.js';
+import { registerSocialRoutes } from './routes/social.js';
 import { attachVersusSocket } from './realtime/versusSocket.js';
 
 const PORT = Number(process.env.PORT ?? 4000);
@@ -26,6 +27,7 @@ await registerAuthRoutes(app);
 await registerProfileRoutes(app);
 await registerRunRoutes(app);
 await registerLeaderboardRoutes(app);
+await registerSocialRoutes(app);
 
 try {
   await app.listen({ port: PORT, host: '0.0.0.0' });
