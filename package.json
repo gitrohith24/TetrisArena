@@ -1,10 +1,13 @@
 {
   "name": "tetris-arena",
+  "version": "1.0.0",
   "private": true,
+  "packageManager": "pnpm@12.29.0",
   "scripts": {
+    "dev": "pnpm --parallel --filter web --filter server dev",
     "dev:web": "pnpm --filter web dev",
     "dev:server": "pnpm --filter server dev",
     "test": "pnpm --filter @tetris-arena/engine test",
-    "typecheck": "pnpm -r typecheck"
+    "build": "pnpm --filter @tetris-arena/engine build && pnpm --filter server build && pnpm --filter web build"
   }
 }
